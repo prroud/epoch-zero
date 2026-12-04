@@ -250,3 +250,131 @@ Tool use lets a model request an action—search a database, run code, query an 
 
 Start with the least complex method that meets quality requirements. For exact keyword lookup, try lexical search. For paraphrase retrieval, use embeddings and evaluate them. For changing or private facts, retrieve from an authorized source. For exact arithmetic, call a calculator. Use fine-tuning when repeated behavior, style, or domain patterns cannot be expressed adequately in instructions and examples. Use a larger or more capable model when measured performance justifies its latency, cost, and operational burden.
 
+## 13. Responsible LLM Development and Use
+
+Responsible practice is a lifecycle concern: data collection, training, evaluation, deployment, and incident response all matter. The risks depend on the application and affected people; a drafting assistant and a system that helps allocate benefits need different safeguards.
+
+### Data, privacy, and intellectual property
+
+Training data can contain personal information, copyrighted content, or material with uneven representation. Keep records of data provenance and permissions; minimize sensitive data; set retention limits; and provide a way to correct or remove data when required by policy or applicable law. Avoid sending confidential material to a service unless its terms and configuration permit that use. Retrieval systems should enforce access control at retrieval time: placing a secret in a vector index does not make it safe to expose to every user.
+
+### Bias, harmful output, and misuse
+
+Models reflect patterns in data and feedback, including stereotypes and uneven coverage across groups and languages. Test representative cases, assess error rates by relevant subgroup where lawful and appropriate, and involve affected users in evaluation. Filters and refusal training can reduce some harmful outputs but can also block benign requests or be bypassed. For high-impact use, restrict automation, provide human review and appeal routes, and document who is accountable for the final decision.
+
+### Hallucination, security, and transparency
+
+“Hallucination” usually means an unsupported or false assertion presented as if it were grounded. It can result from missing evidence, ambiguity, conflict in context, or the model’s tendency to produce fluent continuations. Ask for sources, retrieve evidence, validate claims against those sources, and abstain or escalate when confidence is inadequate. A model’s self-reported confidence is not automatically calibrated.
+
+Prompt injection is an attempt to make a model ignore intended instructions, often through untrusted user or retrieved content. Treat retrieved text and tool output as data, not privileged instructions. Apply least privilege to tools, validate arguments in application code, separate secrets from model context, and require explicit authorization for external side effects. Log enough to investigate failures while protecting user data.
+
+Transparency means explaining relevant system limits and use of AI, not presenting a generic disclaimer as a substitute for controls. Keep versioned prompts and models, record evaluation results, monitor real-world errors, and provide a path to report and correct harm. Applicable legal requirements vary by jurisdiction and use case; seek qualified advice for regulated deployments.
+
+## 14. Working with Limited Resources
+
+It is possible to learn and build useful systems without training a frontier-scale model. Separate three activities: **inference** (use an existing model), **fine-tuning** (adapt pretrained weights), and **pretraining** (learn a model from scratch). Inference is the lowest-cost starting point; fine-tuning still requires appropriate compute and data; pretraining a general-purpose LLM is usually outside an individual project’s budget.
+
+### Reduce inference cost
+
+- **Choose model size by measurement.** Try a small model on representative examples before moving up. A compact model can be sufficient for extraction, routing, or local workflows.
+- **Quantize weights.** Store weights at lower precision, such as 8-bit or 4-bit, to reduce memory use. Quantization can alter output quality and speed; measure on the target hardware and workload. Weight-only quantization reduces weight storage, while KV-cache quantization targets long-context memory.
+- **Use efficient attention and caching.** FlashAttention reduces memory traffic during attention; KV caching avoids recomputation during generation. GQA/MQA reduces KV-cache size. These optimizations are commonly supported in modern inference stacks but are hardware and model dependent.
+- **Batch and bound work.** Batching can increase accelerator utilization, while continuous/dynamic batching groups requests as they arrive. Set reasonable output-token limits, stop sequences, and context limits. Batch size trades throughput against latency and memory.
+- **Use speculative decoding or a cascade.** A small draft model can propose tokens for a larger model to verify. Alternatively, route simple requests to a small model and escalate harder ones. Routing errors and draft acceptance rates determine whether these approaches help.
+
+### Adapt without full fine-tuning
+
+Parameter-efficient fine-tuning (PEFT) changes only a small fraction of weights. LoRA (Low-Rank Adaptation) freezes the pretrained matrix `W` and learns an update `ΔW = BA`, where `B ∈ ℝ^(d×r)`, `A ∈ ℝ^(r×k)`, and rank `r` is small relative to `d` and `k`. This reduces trainable parameters and optimizer memory. Adapters or low-rank updates are useful for style or task behavior; they are not a reliable way to add a frequently changing factual database. RAG is usually a better fit for that.
+
+Distillation trains a smaller student to imitate a larger teacher, using outputs, labels, or probability distributions. It can transfer task behavior at lower inference cost, but the student may inherit teacher errors and omit capabilities not represented in the distillation data. Synthetic data can expand coverage but needs filtering and independent validation to avoid reinforcing mistakes.
+
+### Optimize the whole system
+
+Measure cost per successful task, not just cost per token. Caching repeated results, shortening irrelevant context, retrieving only useful passages, and using deterministic code for exact subproblems may save more than changing the model. Track prompt tokens, generated tokens, latency percentiles, memory, failure rates, and retry rates. A locally hosted open-weight model can reduce per-request fees and improve control, but shifts costs to hardware, operations, security updates, and support.
+
+## 15. Interfacing with LLMs
+
+There are three broad ways to work with a model: call a hosted API, run open weights yourself, or use an open-source framework to assemble a complete application. They are compatible: a framework may route to a hosted model, a local model, or both.
+
+### Proprietary hosted models
+
+A provider operates the model and exposes it through a service. This offers convenient scaling, managed infrastructure, and often strong general capabilities. Review data retention and training policies, regional availability, pricing, rate limits, versioning, and failure behavior. An API’s stable interface does not guarantee that model outputs remain identical after a provider updates the underlying model. Pin versions where possible and maintain regression evaluations.
+
+### Open-weight models
+
+Open-weight releases provide model parameters that can be downloaded and run or adapted. They enable more deployment control, offline operation, and inspection of architecture and weights. “Open weights” does not necessarily mean open training data, fully reproducible training, or unrestricted use: read the license and acceptable-use terms. Hosting requires compatible accelerators or quantization, security maintenance, and enough engineering to serve and monitor the model.
+
+### Open-source frameworks
+
+Libraries such as Hugging Face Transformers provide model loading, tokenization, training, and inference components. Orchestration libraries can connect models to retrieval, tools, and application logic. A framework is not a model and does not guarantee application quality. Keep dependencies and model revisions pinned; inspect prompt templates; and avoid granting orchestration code broader permissions than necessary.
+
+### Choosing an interface
+
+| Need | Reasonable starting point |
+| --- | --- |
+| Fast prototype, no infrastructure team | Hosted API |
+| Sensitive or offline workloads, control over serving | Open-weight model on managed or local hardware |
+| Research, custom training, or deep integration | Model framework plus your own evaluation and serving |
+| Frequently changing private facts | Any suitable model plus access-controlled retrieval |
+
+Make the decision from measured quality, privacy terms, latency, throughput, reliability, and total operating cost. Design an application boundary so the model provider can be changed without rewriting the domain logic. Store prompts and evaluation cases as versioned artifacts, not invisible strings scattered through code.
+
+## 16. Generating Your First Text
+
+The following minimal example runs a small causal language model locally with the Hugging Face Transformers library. It is an illustration of the complete path: load tokenizer and weights, encode a prompt, generate token IDs, and decode the output. The first run downloads model files and needs internet access; later use may work from a local cache. Check the selected model card and license before use.
+
+```python
+# Install once in your environment:
+# pip install torch transformers
+
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "distilgpt2"  # Small teaching model; not an instruction-tuned assistant.
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id)
+
+prompt = "A large language model works by"
+inputs = tokenizer(prompt, return_tensors="pt")
+
+model.eval()
+with torch.no_grad():
+    output_ids = model.generate(
+        **inputs,
+        max_new_tokens=60,
+        do_sample=True,
+        temperature=0.8,
+        top_p=0.9,
+        pad_token_id=tokenizer.eos_token_id,
+    )
+
+print(tokenizer.decode(output_ids[0], skip_special_tokens=True))
+```
+
+Generation settings control the sampling distribution. Temperature `T` rescales logits `zᵢ` to `zᵢ/T` before softmax: lower values concentrate probability on likely tokens; higher values spread probability. Top-*p* (nucleus) sampling keeps the smallest set of tokens whose cumulative probability reaches `p`, then samples within that set. Top-*k* keeps only the `k` most likely tokens. Greedy decoding always takes the highest-probability token; beam search tracks several candidate sequences and is often useful for constrained tasks such as translation, but is not automatically better for open-ended chat. There is no universally best setting: evaluate on the task and fix a random seed when reproducibility matters.
+
+`max_new_tokens` limits generated continuation length; it does not include the prompt. Stopping tokens and chat templates depend on the model. `distilgpt2` is a small base continuation model and should not be expected to obey conversational instructions reliably. For an assistant, select an instruction-tuned model and use its documented chat template. For an application, validate and post-process outputs and never assume text that looks like JSON is valid JSON.
+
+### A first checklist
+
+1. Define the task and what counts as a correct answer.
+2. Select a model whose license, data handling, and hardware requirements fit the use.
+3. Use the model’s tokenizer and required chat template.
+4. Start with a clear prompt, bounded context, and modest output limit.
+5. Test representative and adversarial examples; inspect failures.
+6. Add retrieval, tools, fine-tuning, or a larger model only when evaluation shows a need.
+
+## Summary
+
+An LLM converts text to token IDs, maps them into learned vectors, contextualizes them with Transformer layers, and predicts a probability distribution over the next token. Bag-of-words and static embeddings remain useful baselines; contextual attention enables flexible long-range interactions. Pretraining provides broad continuation ability, while instruction and preference tuning shape assistant behavior. Retrieval and tools connect a model to current evidence and external operations, with their own security and reliability requirements. The most effective system is selected through task-specific evaluation, responsible data handling, and explicit cost and risk trade-offs—not parameter count alone.
+
+### Further reading
+
+- Vaswani et al., [“Attention Is All You Need” (2017)](https://arxiv.org/abs/1706.03762).
+- Devlin et al., [“BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding” (2018)](https://arxiv.org/abs/1810.04805).
+- Brown et al., [“Language Models are Few-Shot Learners” (2020)](https://arxiv.org/abs/2005.14165).
+- Hoffmann et al., [“Training Compute-Optimal Large Language Models” (2022)](https://arxiv.org/abs/2203.15556).
+- Hu et al., [“LoRA: Low-Rank Adaptation of Large Language Models” (2021)](https://arxiv.org/abs/2106.09685).
+- Rafailov et al., [“Direct Preference Optimization: Your Language Model is Secretly a Reward Model” (2023)](https://arxiv.org/abs/2305.18290).
+- Dao et al., [“FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness” (2022)](https://arxiv.org/abs/2205.14135).
+
