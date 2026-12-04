@@ -160,3 +160,93 @@ Masked language modeling hides selected input tokens and predicts them using bot
 
 These are tendencies rather than hard boundaries. Decoder models can classify text by prompting or adding a task head; encoders can be strong retrieval models; encoder–decoder models can generate. Architecture selection should follow the product task, data, compute, and deployment needs.
 
+## 9. The Year of Generative AI
+
+“The year of generative AI” is often used for 2023, when chat-based assistants made generative models visible to a broad public. It was an inflection point in adoption, not the invention of the underlying ideas. Generative adversarial networks, variational autoencoders, sequence-to-sequence learning, attention, and pretrained language models had developed over many years. The public shift came from combining capable pretrained models with instruction tuning, conversational interfaces, accessible inference services, and products that made experimentation easy.
+
+The change in interaction mattered. Earlier NLP often exposed a narrow function—translate, classify, or extract. A chat interface accepts instructions in ordinary language and lets one model attempt many tasks. This reduces the cost of trying an idea, but it does not remove the need to validate results. A fluent interface can obscure uncertainty and make failures look authoritative.
+
+The ecosystem now includes proprietary hosted models, downloadable open-weight models, specialist embedding and reranking models, and systems that combine a model with search or tools. “Generative AI” is broader than LLMs: image, audio, video, and code generators share some training ideas but have different representations, evaluation methods, and risks. Multimodal LLMs can accept or emit more than text by converting non-text data into tokens or learned features that interact with language representations.
+
+## 10. What Makes a Model “Large”
+
+There is no universal parameter-count threshold at which a model becomes “large.” The phrase can refer to model parameters, training-token volume, compute budget, context length, or the breadth of capability. Parameter count is the number of learned scalar values; it does not tell us how much useful knowledge the model contains, how well it follows instructions, or how expensive it is to serve. A smaller model trained on better or more relevant data can outperform a larger one on a particular task.
+
+### Scaling parameters, data, and compute
+
+During dense Transformer pretraining, a rough estimate for training compute is proportional to `6ND` floating-point operations, where `N` is the number of parameters and `D` the number of training tokens. The constant is an approximation that varies with architecture, sequence length, and implementation. More parameters can increase representational capacity; more diverse, high-quality tokens can improve what is learned. Both consume compute, and repeated exposure to the same data is not equivalent to adding new information.
+
+Empirical scaling laws model how loss changes with model size, data, and compute. A useful schematic form is
+
+`L(N,D) ≈ L∞ + A·N^(−α) + B·D^(−β)`,
+
+where `L∞`, `A`, `B`, `α`, and `β` are fit to experiments. It is a planning approximation over a measured regime, not a law that predicts every capability or deployment outcome. Compute-optimal training balances model size and token count under a budget; the Chinchilla study showed that many then-current models used too few training tokens for their size. [Hoffmann et al. (2022)](https://arxiv.org/abs/2203.15556) is a key reference, though its estimated balance should not be treated as a timeless recipe: data quality, repeated data, architecture, synthetic data, and the intended use all affect the trade-off.
+
+More compute can lower average next-token loss without proportionally improving every downstream task. Some capabilities emerge gradually; others require explicit tools, suitable data, or training. Benchmarks can be contaminated by training data, and average scores hide important failure modes. Scaling is therefore a way to buy capacity, not a substitute for measurement.
+
+### Dense and mixture-of-experts models
+
+In a dense Transformer, most parameters are used for each token. A mixture-of-experts (MoE) layer contains multiple feed-forward “experts” and a router that selects a small subset per token. This increases total parameter capacity while keeping active computation per token lower than using every expert. It also introduces routing and load-balancing challenges, and total memory still has to hold the experts. Parameter count, active parameters, training FLOPs, and serving cost are different quantities; model comparisons should state which one is meant.
+
+### Capability, context, and reasoning
+
+Long context is the number of tokens the architecture and serving stack accept at once. It is not the same as reliable recall across that entire range. Context must be encoded, stored, and attended to; irrelevant or conflicting material can impair answers. Retrieval can select a smaller set of relevant passages, while long-context models can handle documents whose dependencies are hard to chunk. A useful system often combines both.
+
+Reasoning performance is also not captured by size alone. Instruction examples, preference training, inference-time search or sampling, code execution, and explicit verification can improve task performance. These techniques have costs and can fail. A model’s chain-of-thought-like text is generated output, not a guaranteed faithful trace of its internal computation; use externally checkable intermediate results when correctness matters.
+
+## 11. The Training Paradigm
+
+Most widely used assistant LLMs are produced in stages. The exact data mixture and recipes are often private, but the conceptual pipeline is broadly useful.
+
+### 11.1 Data and tokenization
+
+Raw data may include web pages, books, code, documentation, and licensed or human-created text. A training pipeline filters malformed or low-quality examples, removes duplicates, applies language and safety filters, and converts text to token IDs. These decisions affect coverage and bias. Duplicated data can lead to memorization; aggressive filtering can remove useful minority-language or specialist content. Provenance and license terms matter, particularly when a model is deployed commercially.
+
+### 11.2 Pretraining by next-token prediction
+
+For training sequence `x₁ … x_T`, a causal model predicts each next token. The negative log-likelihood or cross-entropy objective is
+
+`L(θ) = −Σₜ log pθ(xₜ | x₁, …, xₜ₋₁)`.
+
+The model parameters `θ` are adjusted by gradient descent variants such as AdamW: compute gradients through the network, then update parameters to reduce loss. Training uses batches, learning-rate schedules, weight decay, mixed precision, and distributed computation. Validation loss on held-out data helps detect optimization problems and overfitting, but lower validation loss is not itself proof of safety or usefulness.
+
+Pretraining teaches broad continuation patterns. It can encode facts and skills from data, but the objective does not inherently teach instruction following, calibrated uncertainty, or a preference for truthful answers. A model may complete a false premise because its task is to continue likely text.
+
+### 11.3 Supervised fine-tuning and instruction tuning
+
+Supervised fine-tuning (SFT) trains on curated input–response pairs, often formatted as conversations. It teaches the model to treat a user message as a request and produce a desired response style. The common objective remains token-level cross-entropy, now over target assistant tokens. Quality and diversity of examples matter more than volume alone; narrow examples can make behavior brittle or overfit to a style.
+
+Instruction tuning is a form of SFT spanning many task instructions. Chat templates add special tokens that mark roles, boundaries, and turn endings. These are not cosmetic: a model trained with a template may behave poorly if prompts use a different format. System, developer, user, and tool messages are conventionally separated, but role labels do not by themselves enforce a security boundary.
+
+### 11.4 Preference optimization and alignment
+
+Preference methods try to make outputs more useful or acceptable according to feedback. In classic RLHF, human raters compare answers; a reward model learns to score preferred responses; reinforcement learning (often PPO) then optimizes the language model against that reward while constraining drift from the supervised model. The pipeline can improve instruction following but is sensitive to reward-model errors, rater disagreement, and reward hacking.
+
+Direct Preference Optimization (DPO) trains directly from pairs of preferred and rejected completions, avoiding a separately deployed reward-model/RL loop. Its loss uses a reference policy and a preference ratio, with a temperature-like coefficient controlling how strongly preferences change the policy. DPO is operationally simpler in many settings, but it still depends on the quality and coverage of preference data; it does not guarantee truth or eliminate bias. Other alternatives include online preference optimization, AI-generated critiques, and outcome- or process-based reward signals.
+
+“Alignment” names a broad and contested goal: making model behavior better match human instructions, values, and constraints. SFT and preference tuning shape observable behavior; safety classifiers, refusal training, policy layers, tool permissions, and monitoring add further controls. No single training stage can guarantee safe behavior in every context.
+
+### 11.5 Evaluation throughout training
+
+Evaluation should include held-out loss, task benchmarks, human review, adversarial prompts, domain-specific cases, and operational measurements such as latency and cost. A useful test set represents real inputs, including ambiguous requests and edge cases. Keep evaluation data separate from training and inspect examples behind aggregate scores. For deployed systems, evaluate the complete pipeline—prompt construction, retrieval, model, tools, and post-processing—not only the base model.
+
+## 12. Applications and Why LLMs Are Useful
+
+LLMs are useful because one pretrained model can adapt to many language tasks through context or modest additional training. This is called **transfer learning**. A prompt can specify a task without building a separate classifier for each variant. The same interface can summarize, draft, transform, classify, explain code, or extract structured fields. This breadth lowers prototyping cost and makes software more accessible to people who do not know a formal query language.
+
+That flexibility is valuable when tasks vary, examples are limited, or natural-language interaction is a good fit. It is less attractive when deterministic output, very low latency, formal guarantees, or extremely high-volume narrow classification dominates; a conventional program or small task-specific model can be cheaper and easier to validate.
+
+### Retrieval-augmented generation
+
+Retrieval-augmented generation (RAG) combines a model with an external corpus. A typical pipeline chunks and indexes documents, embeds a user query, retrieves relevant passages, optionally reranks them, and puts selected evidence into the prompt. The model generates an answer grounded in that context, ideally with citations or source identifiers. Retrieval helps keep information current and makes a private knowledge base available without retraining the model.
+
+RAG introduces its own failure modes: missing or stale documents, poor chunk boundaries, retrieval mismatch, prompt injection inside retrieved text, and unsupported synthesis. Evaluate retrieval recall and answer faithfulness separately. Citations should be checked against the cited passages rather than assumed valid because they look plausible.
+
+### Tools and structured output
+
+Tool use lets a model request an action—search a database, run code, query an API—through a structured call. The application validates the request, executes it with scoped permissions, and returns the result to the model. This can ground answers in live data or delegate exact computation. Structured output formats such as JSON schemas can constrain shape, but schema validity is not semantic correctness. Treat tool arguments as untrusted input and require authorization for consequential operations.
+
+### A practical selection rule
+
+Start with the least complex method that meets quality requirements. For exact keyword lookup, try lexical search. For paraphrase retrieval, use embeddings and evaluate them. For changing or private facts, retrieve from an authorized source. For exact arithmetic, call a calculator. Use fine-tuning when repeated behavior, style, or domain patterns cannot be expressed adequately in instructions and examples. Use a larger or more capable model when measured performance justifies its latency, cost, and operational burden.
+
