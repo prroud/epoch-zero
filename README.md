@@ -61,3 +61,16 @@ The two crash-course folders complement the modeling notebooks with application-
 - `gpt-from-scratch/` builds from a character-level bigram model to a small decoder-only GPT. `gpt-dev.ipynb` is the interactive counterpart to the Python implementation.
 
 These examples are learning exercises and may depend on provider SDKs that are not in the shared `requirements.txt`. Check the imports in the individual script and install its additional dependencies in the same environment. Provider model names and APIs may also need updating over time.
+
+## Suggested paths through the material
+
+- **Start with classical ML:** explore `classic-ml/` for compact examples using familiar tabular datasets and scikit-learn tools.
+- **Learn generative building blocks:** move through `generative-ai/autoencoders/`, then choose a model family such as GANs, flows, autoregressive models, or diffusion.
+- **Study language models:** follow tokenization and embeddings in `generative-ai/llm/`, then attention and transformer notebooks in `generative-ai/transformers/`. Compare those with the character-level implementation in `gpt-from-scratch/`.
+- **Explore applications:** continue with the LangChain and LangGraph examples after the underlying model and prompt concepts are familiar.
+
+Folders are grouped by topic, but the notebooks are not guaranteed to form a strict sequence. Use filenames and the opening markdown cells to choose an entry point, and treat training times, dataset paths, and available accelerator support as notebook-specific.
+
+## Project status
+
+This is a personal, evolving study repository. Notebooks vary in completeness, compute requirements, and reproducibility; they are intended as practical notes and experiments rather than a supported library or a promise that every notebook runs unchanged in every environment. The README describes the current contents and can evolve as more experiments are added.
