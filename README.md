@@ -51,3 +51,13 @@ python bigram.py
 ```
 
 The GPT scripts read `input.txt` from the current directory. The LangChain and LangGraph examples use external model providers; configure the corresponding API credentials in a local `.env` file before running them. `.env` files are ignored by Git and should not be committed.
+
+## LLM application examples
+
+The two crash-course folders complement the modeling notebooks with application-level examples:
+
+- `langchain-crash-course/` includes basic model interaction, a retrieval example with FAISS, multi-step examples, dynamic model and system prompt selection, and custom agent middleware.
+- `langgraph-crash-course/` demonstrates a small stateful graph, conditional edges and routing. Its `workspace/` folder contains a separate workspace README.
+- `gpt-from-scratch/` builds from a character-level bigram model to a small decoder-only GPT. `gpt-dev.ipynb` is the interactive counterpart to the Python implementation.
+
+These examples are learning exercises and may depend on provider SDKs that are not in the shared `requirements.txt`. Check the imports in the individual script and install its additional dependencies in the same environment. Provider model names and APIs may also need updating over time.
