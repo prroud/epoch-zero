@@ -28,3 +28,26 @@ The `generative-ai` collection currently covers:
 - **Multimodal and creative models:** CLIP, text-conditioned diffusion, Flamingo-style vision-language modeling, music generation, and world models with a visual VAE and MDN-RNN.
 
 The notebooks often include rendered outputs and supporting assets. Dataset and hardware needs vary by notebook, so start with the notebook itself before assuming every example can run with the shared environment alone.
+
+## Getting started
+
+Most lessons are Jupyter notebooks. From the repository root, create a virtual environment and install the shared dependencies:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+jupyter lab
+```
+
+On macOS or Linux, activate the environment with `source .venv/bin/activate`. Open a notebook from the folder you want to explore and run its cells in order. Some notebooks use datasets, pretrained weights, optional packages, or accelerator-specific features that are not covered by the shared requirements. Follow the imports and setup notes in that notebook, and adjust the PyTorch installation for your hardware where needed.
+
+The repository also has a few runnable Python examples. Run them from their own directories when they use relative file paths, for example:
+
+```powershell
+cd gpt-from-scratch
+python bigram.py
+```
+
+The GPT scripts read `input.txt` from the current directory. The LangChain and LangGraph examples use external model providers; configure the corresponding API credentials in a local `.env` file before running them. `.env` files are ignored by Git and should not be committed.
