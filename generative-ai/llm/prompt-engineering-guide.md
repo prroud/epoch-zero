@@ -246,3 +246,113 @@ Rozdzielenie kroków ułatwia obserwację, gdzie powstał błąd. Można użyć 
 Podział ma także koszty i nowe tryby awarii. Każde dodatkowe wywołanie zwiększa opóźnienie, koszt i liczbę miejsc, w których może pojawić się błąd. Pomyłka w pierwszym etapie może zostać bezkrytycznie przeniesiona dalej, a streszczenie może zgubić istotny wyjątek. Przekazuj cytaty lub identyfikatory źródeł, nie tylko parafrazę, jeśli kolejny etap musi zweryfikować fakty.
 
 Nie każdy problem potrzebuje łańcucha. Zaczynaj od najmniejszej architektury, która spełnia kryteria. Gdy pojedyncze wywołanie nie daje stabilnych rezultatów, ustal czy problemem jest brak kontekstu, zbyt wiele podzadań, brak narzędzia czy niejasny format. Następnie dodaj etap, który rozwiązuje konkretny problem, i mierz end-to-end jakość całego procesu, a nie tylko atrakcyjność odpowiedzi pośredniej.
+
+## 4. Reasoning with Generative Models
+
+Złożone zadania mogą wymagać kilku operacji: rozpoznania celu, znalezienia istotnych danych, obliczeń, porównania wariantów i przygotowania odpowiedzi. Samo polecenie „pomyśl dokładnie” nie zapewnia poprawności. Wybierz metodę na podstawie rodzaju błędu i kosztu pomyłki. Jeśli ważne są dokładne liczby, uruchom kod lub sprawdź rachunek. Jeśli odpowiedź zależy od aktualnych faktów, pobierz wiarygodne źródła. Jeśli problem jest niejednoznaczny, doprecyzuj założenia.
+
+### Chain-of-Thought: Think Before Answering
+
+Termin **chain-of-thought (CoT)** opisuje generowanie pośrednich kroków tekstowych przed końcowym wynikiem. Badania pokazały, że przykłady zawierające kroki mogą poprawiać skuteczność dużych modeli w niektórych zadaniach wymagających rozumowania. W praktycznym użyciu lepiej określić, jakiego sprawdzalnego rezultatu pośredniego potrzebujesz, niż żądać długiego wewnętrznego monologu.
+
+Przykładowe instrukcje, które koncentrują się na weryfikowalnym przebiegu:
+
+- „Najpierw wypisz istotne założenia, a następnie podaj wniosek.”
+- „Pokaż równanie i podstawione wartości; wynik sprawdź niezależnym obliczeniem.”
+- „Oceń każdą opcję względem podanych kryteriów i wskaż, które dane wspierają ocenę.”
+- „Jeśli źródła nie rozstrzygają pytania, powiedz czego brakuje zamiast zgadywać.”
+
+Uzasadnienie wygenerowane przez model może być niepełne, błędne lub nie odzwierciedlać rzeczywistego procesu, który doprowadził do odpowiedzi. Nie traktuj gładkiego wywodu jako dowodu prawdziwości. Weryfikuj twierdzenia, sprawdzaj obliczenia narzędziem i zachowuj ścieżkę do źródeł. Przy zadaniach wymagających kontroli udostępniaj użytkownikowi krótkie, rzeczowe uzasadnienie oparte na danych wejściowych, zamiast wymagać prywatnego, wyczerpującego toku rozumowania.
+
+Dekompozycja może być użyteczna również w jednym promptcie: poproś o ustalenie ograniczeń, zidentyfikowanie potrzebnych danych, a potem o rezultat. W systemie aplikacyjnym jawne kroki w kodzie lub osobne wywołania bywają bardziej przejrzyste i łatwiejsze do testowania niż poleganie na ukrytym rozumowaniu modelu. Wynik każdego kroku powinien mieć test lub kryterium akceptacji.
+
+### Self-Consistency: Sampling Outputs
+
+**Self-consistency** polega na wygenerowaniu kilku niezależnych rozwiązań (często z próbkowaniem o wyższej temperaturze), a następnie wybraniu odpowiedzi, która pojawia się najczęściej lub najlepiej przechodzi kryterium oceny. Intuicja jest taka, że różne poprawne ścieżki mogą prowadzić do tego samego wyniku, podczas gdy błędy mogą się rozbiegać.
+
+W prostym zadaniu z jednoznaczną odpowiedzią można zebrać kilka wyników i policzyć zgodność. Jednak zgodność próbek nie jest pewnością: model może konsekwentnie powtarzać ten sam fałsz, a podobne próby nie są niezależnymi świadkami. Głosowanie większościowe może wybierać powszechny błąd albo preferować odpowiedź sformułowaną pewniej. Metoda zwiększa koszt i czas proporcjonalnie do liczby generacji.
+
+Gdy stosujesz agregację, zdefiniuj odpowiedź w formie porównywalnej (np. normalizowany kod kategorii, liczba lub obiekt), wygeneruj próbki z kontrolowaną różnorodnością, a następnie użyj jawnej reguły wyboru. Dla twierdzeń faktycznych lepszym kryterium może być walidacja źródłowa. Zachowuj również rozkład odpowiedzi i przypadki braku zgody; duża rozbieżność może być sygnałem do abstencji lub eskalacji do człowieka, a nie pretekstem do wymuszenia większości.
+
+Self-consistency ma największy sens wtedy, gdy alternatywne rozwiązania można tanio porównać, a poprawność lub konsensus da się ocenić. Jeśli wynik można łatwo obliczyć programem lub uzyskać przez zapytanie do bazy, użycie właściwego narzędzia bywa szybsze i mocniejsze niż wielokrotne pytanie modelu.
+
+### Tree-of-Thought: Exploring Intermediate Steps
+
+**Tree-of-Thought (ToT)** rozszerza ideę etapowego rozumowania: system generuje kilka możliwych kolejnych kroków, ocenia je, a następnie rozwija obiecujące gałęzie i odrzuca słabsze. Zamiast jednej sekwencji próbuje przeszukać przestrzeń częściowych rozwiązań. To może pomóc w planowaniu, łamigłówkach i zadaniach, w których istnieje jawny cel lub kryterium oceny.
+
+Schemat ogólny:
+
+1. Zdefiniuj stan początkowy, cel i dozwolone działania.
+2. Wygeneruj ograniczoną liczbę kandydatów na kolejny krok.
+3. Oceń kandydatów według kryterium związanego z celem.
+4. Rozwijaj wybrane stany do ustalonej głębokości lub warunku końcowego.
+5. Zweryfikuj ukończone rozwiązanie niezależnym sprawdzeniem.
+
+Kluczowa jest jakość oceny. Jeśli model oceniający nie rozpoznaje dobrych kroków, wyszukiwanie może odrzucić poprawną ścieżkę. Duże rozgałęzienie i głębokość szybko mnożą liczbę wywołań; cache, ograniczony beam search lub przerwanie po spełnieniu celu mogą obniżyć koszty. W zadaniach matematycznych wynik można sprawdzić w interpreterze, w planowaniu przez symulator, a w łamigłówce przez weryfikator reguł. Takie niezależne kryterium jest bezpieczniejsze niż samoocena modelu.
+
+ToT nie jest uniwersalnym sposobem na lepszą odpowiedź. Używaj go, gdy eksploracja alternatyw ma realną wartość, koszt błędu uzasadnia dodatkowy budżet, a ścieżki da się oceniać. Mierz jakość końcową, budżet tokenów, czas i odsetek rozwiązanych przypadków wobec prostszej metody bazowej.
+
+## 5. Output Verification
+
+Weryfikacja oddziela „odpowiedź brzmi dobrze” od „odpowiedź spełnia wymagania”. Można sprawdzać różne właściwości oddzielnie:
+
+- **Strukturę:** czy wynik da się sparsować i ma wymagane pola?
+- **Kompletność:** czy odpowiedziano na wszystkie części zadania?
+- **Zgodność ze źródłem:** czy każde twierdzenie jest poparte dostarczonym materiałem?
+- **Poprawność domenową:** czy fakty, jednostki, daty i wnioski są prawidłowe?
+- **Zachowanie granic:** czy model oznaczył braki, niepewność i przypadki wymagające eskalacji?
+- **Zasady bezpieczeństwa:** czy wynik nie ujawnia danych ani nie wykonuje niedozwolonego działania?
+
+Wybór kontroli powinien odpowiadać ryzyku. Reguła wyrażenia regularnego może sprawdzić kod pocztowy, parser może sprawdzić JSON, test jednostkowy może sprawdzić sumę, a cytat ze źródła może ułatwić audyt ekstrakcji. Model krytykujący odpowiedź może pomóc znaleźć problemy, ale sam również może się mylić; nie jest niezależnym weryfikatorem tylko dlatego, że dostał rolę „recenzenta”.
+
+### Providing Examples
+
+Przykłady mogą być użyte zarówno do naprowadzania modelu, jak i do weryfikowania jego zachowania. W promptcie pokazują oczekiwany format oraz sposób rozstrzygnięcia typowego przypadku. W zestawie testowym mierzą, czy wynik spełnia założone reguły. Te dwie role warto rozdzielać: przykład pokazowy może pomóc modelowi, natomiast ocena jakości powinna zawierać przypadki, których nie użyto do dostrajania promptu.
+
+Dobry zestaw testowy zawiera przykłady pozytywne, negatywne, niejednoznaczne, puste lub niekompletne, długie wejścia oraz wrogie lub mylące treści, jeśli mogą pojawić się w rzeczywistych danych. Dla każdego przypadku określ oczekiwane pola i kryteria akceptacji. W zadaniu ekstrakcji można wymagać cytatu potwierdzającego wartość lub `null`, jeśli źródło jej nie zawiera.
+
+Przykładowy format ekstrakcji:
+
+```json
+{
+  "invoice_number": "FV-2041",
+  "due_date": "2026-10-15",
+  "total_gross": 1230.50,
+  "currency": "PLN",
+  "evidence": {
+    "invoice_number": "Faktura nr FV-2041",
+    "due_date": "Termin płatności: 15.10.2026"
+  }
+}
+```
+
+Wartości w przykładzie są ilustracyjne. Rzeczywista aplikacja powinna walidować daty, walutę, zakres kwoty oraz relację między kwotą netto, podatkiem i brutto, jeśli te reguły mają zastosowanie. Cytat ułatwia kontrolę, ale sam nie dowodzi poprawności: może nie odpowiadać wartości albo pochodzić z niewłaściwego dokumentu.
+
+Regresja promptu polega na ponownym uruchomieniu znanego zestawu przypadków po zmianie promptu, modelu lub ustawień. Monitoruj nie tylko średnią ocenę, ale także konkretne kategorie błędów, odmowy, puste wyniki, liczbę tokenów, opóźnienie i koszt. Zmiany modelu mogą poprawić jedną grupę przypadków, a pogorszyć inną. Testy powinny odzwierciedlać rzeczywistą dystrybucję użycia oraz celowo zawierać rzadkie, kosztowne pomyłki.
+
+### Grammar: Constrained Sampling
+
+**Constrained decoding** ogranicza tokeny dopuszczalne na poszczególnych krokach generowania, aby wynik pasował do gramatyki lub schematu. Zależnie od środowiska można narzucić JSON, wyliczenie, gramatykę bezkontekstową albo format narzędzia. Mechanizm zmniejsza ryzyko błędnej składni i nieoczekiwanych etykiet.
+
+Szkic schematu JSON dla ekstrakcji:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "category": {"type": "string", "enum": ["billing", "technical", "other"]},
+    "summary": {"type": "string"},
+    "needs_follow_up": {"type": "boolean"}
+  },
+  "required": ["category", "summary", "needs_follow_up"],
+  "additionalProperties": false
+}
+```
+
+Obsługa schematów zależy od API i modelu; sprawdź ograniczenia obsługiwanej wersji. Nawet przy generowaniu ograniczonym warto sparsować wynik i ponownie zwalidować typy, długości, semantykę i uprawnienia. Poprawny JSON może zawierać błędne fakty, brakujące wymagane dane albo niebezpieczną wartość. Składnia i prawdziwość to odrębne właściwości.
+
+Gdy constrained decoding nie jest dostępny, poproś o jeden format, sparsuj odpowiedź, a w razie błędu uruchom ograniczoną próbę naprawy lub zwróć kontrolowany błąd. Nie wykonuj automatycznie fragmentów kodu, poleceń SQL ani wywołań narzędzi wygenerowanych przez model bez walidacji i autoryzacji. Wyjście modelu jest danymi wejściowymi dla aplikacji i powinno przechodzić przez te same zabezpieczenia co każde inne dane zewnętrzne.
+
+## Podsumowanie
+
+Skuteczne projektowanie promptów łączy właściwy dobór modelu, jasną instrukcję, istotny kontekst i oczekiwany format. Przykłady pomagają zademonstrować wzorzec, a etapowanie porządkuje duże zadania. Sampling lub wyszukiwanie mogą zwiększyć szanse znalezienia dobrego rozwiązania, ale zwiększają koszt i nie gwarantują prawdy. Najważniejszą częścią niezawodnego systemu jest weryfikacja dopasowana do ryzyka: parsowanie struktury, sprawdzanie źródeł i obliczeń, testy regresji oraz kontrolowana obsługa niepewności.
