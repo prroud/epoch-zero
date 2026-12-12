@@ -156,3 +156,93 @@ Stronger: Group the reviews below into themes. For each theme, give a short labe
 Use positive, concrete requirements where possible. “Return at most five themes” is easier to interpret than a collection of loosely related cautions. If requirements conflict, state their priority: for example, preserve factual meaning first, then meet the length target. Specify what to do when the request cannot be completed, such as reporting missing fields rather than inventing values.
 
 Instruction following is affected by model capability, prompt position, competing context, and training. Repeating an instruction does not make it infallible. For important tasks, put essential constraints near the task, avoid burying them in long context, and check the response. If a model returns a plausible answer unsupported by the provided material, ask for evidence-bearing fields or validate the claim against the source rather than merely intensifying the wording.
+
+## 3. Advanced Prompt Engineering
+
+Proste polecenie wystarcza dla wielu zadań, ale realna praca często obejmuje wiele źródeł, ograniczeń, odbiorców i kryteriów jakości. Zaawansowany prompt porządkuje te elementy tak, aby model mógł wykonać określone zadanie i zwrócić wynik nadający się do dalszego użycia. Złożoność powinna wynikać z potrzeb zadania. Długi prompt bez hierarchii nie jest automatycznie lepszy od krótkiego.
+
+### The Potential Complexity of a Prompt
+
+Prompt produkcyjny może mieć kilka warstw:
+
+- **Instrukcje stałe:** rolę systemu, granice działania, zasady prywatności i ogólny styl.
+- **Instrukcje zadania:** cel konkretnego żądania, kryteria sukcesu i ograniczenia.
+- **Kontekst:** rozmowę, dane wejściowe lub wyniki wyszukiwania.
+- **Przykłady:** kilka przypadków pokazujących oczekiwane zachowanie.
+- **Kontrakt wyjściowy:** format, wymagane pola, typy danych i reguły walidacji.
+
+Warto nadać każdej warstwie widoczną strukturę. Na przykład:
+
+```text
+## Stałe zasady
+Odpowiadaj po polsku. Nie wymyślaj danych. Jeśli źródła się różnią, wskaż rozbieżność.
+
+## Zadanie
+Na podstawie dostarczonych notatek przygotuj krótkie porównanie dwóch ofert.
+
+## Kryteria
+Uwzględnij wyłącznie cenę, termin i warunki anulowania. Oznacz brakujące wartości.
+
+## Dane źródłowe
+<oferta_a>
+...
+</oferta_a>
+<oferta_b>
+...
+</oferta_b>
+
+## Format
+Zwróć tabelę z kolumnami: kryterium, oferta A, oferta B, uwagi.
+```
+
+Struktura ułatwia człowiekowi kontrolę i może ograniczyć przypadkowe mieszanie instrukcji z materiałem. Nie zapobiega jednak wstrzyknięciu promptu: treść źródłowa może zawierać tekst próbujący zmienić zadanie. Gdy model przetwarza e-maile, strony internetowe lub dokumenty zewnętrzne, traktuj ich zawartość jak niezaufane dane. Ograniczenia narzędzi, autoryzacja, filtrowanie i kontrola skutków ubocznych muszą być egzekwowane poza modelem.
+
+Długość promptu ma koszt. Zajmuje okno kontekstu, zwiększa opóźnienie i może rozproszyć uwagę pomiędzy ważne i nieistotne informacje. Duże bloki tekstu bywają trudne do przywołania, nawet gdy formalnie mieszczą się w limicie. Usuwaj duplikaty, umieszczaj najistotniejsze wymagania blisko zadania, a źródła dobieraj pod kątem trafności. Przy wielu dokumentach retrieval lub etapowe streszczenie mogą być lepsze niż wklejenie wszystkiego naraz.
+
+W wersjonowanym systemie przechowuj prompt jako artefakt z nazwą, wersją i testami regresji. Zmiana jednego zdania może wpływać na klasyfikację, długość, odmowy lub format wielu przypadków. Loguj identyfikator modelu i wersję szablonu. W miarę możliwości unikaj umieszczania w logach pełnych danych osobowych lub poufnych; do diagnostyki często wystarczą metadane i zanonimizowane przykłady.
+
+### In-Context Learning: Providing Examples
+
+**In-context learning** polega na umieszczeniu przykładów w wejściu, aby model dopasował wzorzec odpowiedzi bez aktualizowania wag. Przykłady mogą pokazywać schemat, ton, granice kategorii albo sposób postępowania z niejednoznacznością. Określenia *zero-shot* i *few-shot* mówią odpowiednio o braku przykładów lub użyciu niewielkiej liczby przykładów w promptcie; nie oznaczają specjalnego trybu trenowania.
+
+Przykład klasyfikacji:
+
+```text
+Przypisz opinii dokładnie jedną etykietę: POZYTYWNA, NEGATYWNA lub MIESZANA.
+Wybierz MIESZANA, jeśli opinia zawiera istotne sygnały w obu kierunkach.
+
+Opinia: „Dostawa była szybka, ale urządzenie przestało działać po tygodniu.”
+Etykieta: MIESZANA
+
+Opinia: „Obsługa pomogła od razu i problem rozwiązano.”
+Etykieta: POZYTYWNA
+
+Opinia: „Nie polecam; produkt nie działa zgodnie z opisem.”
+Etykieta: NEGATYWNA
+
+Opinia: „[TEKST DO OCENY]”
+Etykieta:
+```
+
+Dobry zestaw przykładów odzwierciedla rzeczywiste przypadki, w tym graniczne i zróżnicowane. Każdy przykład powinien być poprawnie oznaczony i zgodny z regułą. Jeśli przykłady są jednostronne lub nie pokazują trudnych granic, model może zbyt mocno dopasować się do ich powierzchniowych cech. W zadaniach klasyfikacyjnych warto sprawdzić, czy wybór etykiety nie zależy od nieistotnych szczegółów takich jak nazwa firmy lub kolejność przykładów.
+
+Kolejność oraz wybór przykładów mogą wpływać na wynik. W praktyce porównaj kilka rozsądnych kolejności na zbiorze walidacyjnym. Nie wybieraj ich ręcznie na podstawie pojedynczych sukcesów, bo łatwo dopasować prompt do małej próbki. Gdy przykładów jest dużo, rozważ dobieranie podobnych przypadków przez wyszukiwanie zamiast dołączania stałej, długiej listy.
+
+Przykłady są wskazówką, a nie formalną gwarancją. Jeśli wynik ma być maszynowo przetwarzany, połącz przykłady ze schematem, sprawdzaniem typów i logiką obsługi błędów. Uważaj, by dane w przykładzie nie zawierały sekretów albo prywatnych informacji, których nie chcesz wysyłać modelowi.
+
+### Chain Prompting: Breaking Up the Problem
+
+**Chain prompting** (łańcuch promptów) dzieli większe zadanie na sekwencję wywołań. Wynik jednego etapu staje się wejściem kolejnego. Przydaje się, gdy zadanie wymaga różnych operacji, wielu źródeł, narzędzi albo odrębnych kontroli jakości.
+
+Przykład procesu tworzenia krótkiego raportu:
+
+1. Wyodrębnij fakty i wskaż, z którego źródła pochodzi każdy z nich.
+2. Sprawdź, czy wymagane informacje są kompletne; oznacz braki i sprzeczności.
+3. Zsyntetyzuj wyłącznie potwierdzone fakty dla określonego odbiorcy.
+4. Zwaliduj strukturę i porównaj wynik ze źródłami.
+
+Rozdzielenie kroków ułatwia obserwację, gdzie powstał błąd. Można użyć różnych promptów lub narzędzi na każdym etapie, na przykład parsera do ekstrakcji, wyszukiwarki do uzupełnienia kontekstu i kodu do sprawdzania sum. Warto definiować wejście i wyjście etapu: typ, wymagane pola, kryteria akceptacji oraz zachowanie w razie braku danych.
+
+Podział ma także koszty i nowe tryby awarii. Każde dodatkowe wywołanie zwiększa opóźnienie, koszt i liczbę miejsc, w których może pojawić się błąd. Pomyłka w pierwszym etapie może zostać bezkrytycznie przeniesiona dalej, a streszczenie może zgubić istotny wyjątek. Przekazuj cytaty lub identyfikatory źródeł, nie tylko parafrazę, jeśli kolejny etap musi zweryfikować fakty.
+
+Nie każdy problem potrzebuje łańcucha. Zaczynaj od najmniejszej architektury, która spełnia kryteria. Gdy pojedyncze wywołanie nie daje stabilnych rezultatów, ustal czy problemem jest brak kontekstu, zbyt wiele podzadań, brak narzędzia czy niejasny format. Następnie dodaj etap, który rozwiązuje konkretny problem, i mierz end-to-end jakość całego procesu, a nie tylko atrakcyjność odpowiedzi pośredniej.
