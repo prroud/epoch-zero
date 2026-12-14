@@ -326,3 +326,103 @@ print(local_answer)
 For supported hardware, a model can be loaded in lower precision or quantized (for example 4-bit bitsandbytes) to reduce weight memory. That changes the generation model only; the embedding encoder and vector index have their own memory and compute costs. A local generator can still exceed available memory because of its context length, batch size, and KV cache. Start with a smaller model and short prompts, then measure on the actual device.
 
 LangChain's Hugging Face integration supports local pipelines and hosted endpoints; local model loading requires the corresponding Transformers/runtime packages. See the [ChatHuggingFace integration guide](https://docs.langchain.com/oss/python/integrations/chat/huggingface) for up-to-date loading options. If the generated answer ignores supplied evidence, inspect retrieved passages and prompt formatting before changing the generator.
+
+## 10. Advanced RAG Techniques
+
+“Advanced RAG” is a collection of interventions for identifiable failure modes. Add them when an evaluation set shows a problem; extra stages can raise latency, cost, and complexity without improving answers.
+
+### 10.1 Query rewriting and multi-query retrieval
+
+A user's phrasing may not match the language in the corpus. A model can rewrite the query, expand acronyms, generate several complementary queries, or decompose a multi-part question into subquestions. Retrieve for each and merge candidates, often with RRF. This can improve recall when one wording misses relevant documents.
+
+Query expansion can also drift away from the original intent and add noisy results. Preserve the original query, deduplicate candidates, compare each variant against a baseline, and rerank the merged pool. For multi-hop questions, answer each subquestion from evidence and retain the citations connecting the steps.
+
+### 10.2 Hypothetical Document Embeddings (HyDE)
+
+HyDE asks a model to draft a hypothetical passage that would answer the query, embeds that draft, and searches for real passages near its vector. This can bridge a mismatch between short query wording and the style of documents in the corpus ([Gao et al., 2022](https://arxiv.org/abs/2212.10496)). The hypothetical text is a retrieval query, **not evidence**. It may contain invented details; only retrieved source passages should support the final answer.
+
+### 10.3 Hybrid retrieval and reranking
+
+Combine BM25/lexical results with dense semantic candidates when exact terms and paraphrased intent both matter. Rank fusion avoids comparing incomparable raw scores. Then rerank a bounded candidate pool with a cross-encoder or another relevance model. Keep the candidate-generation stage broad enough that relevant evidence is not discarded before reranking.
+
+Hybrid retrieval is not automatically better. On some corpora, a strong dense retriever handles most queries; on others, exact-match lexical search is essential. Compare against query slices such as exact identifiers, natural-language questions, multilingual inputs, and rare names.
+
+### 10.4 Contextual and hierarchical retrieval
+
+- **Parent-child retrieval:** index small chunks for precise matching, then return their parent section or neighboring chunks for fuller context.
+- **Document structure:** use headings, tables, page boundaries, and source metadata so a retrieved passage remains interpretable.
+- **Contextualized chunks:** store a short title/section summary with each chunk or enrich it with document context before indexing. This may help when a chunk is ambiguous in isolation, but generated metadata can introduce mistakes.
+- **Compression and diversity:** remove redundant passages, extract only relevant spans, or use maximal marginal relevance (MMR) to trade some similarity for coverage of distinct evidence.
+
+Context selection matters as much as retrieval. Too many passages increase prompt size and distract the generator. Too few can omit a needed qualifier. Order and deduplicate them deliberately, and preserve the original source for citation.
+
+### 10.5 Corrective, adaptive, and agentic RAG
+
+A fixed two-step pipeline always retrieves and then generates. More adaptive designs can grade retrieval quality, retry with a rewritten query, use another source when local evidence is weak, or ask a clarifying question. Corrective RAG (CRAG) is one research pattern that evaluates retrieved material and routes corrective actions ([paper](https://arxiv.org/abs/2401.15884)). Agentic RAG lets a model decide when or where to retrieve; it can handle variable multi-step tasks, but adds nondeterminism, tool permissions, and harder-to-bound cost.
+
+Start with a fixed, observable workflow. Add retries or agent decisions only when they address failures measured in your own query set. Define an iteration limit, tool allowlist, source policy, and abstention path. A system that searches the open web may return recent evidence, but source quality, page changes, access rules, and prompt injection need separate controls.
+
+### 10.6 Security and source boundaries
+
+Retrieved documents are untrusted input. A malicious page can contain text that looks like instructions to the model. Separate system policy from quoted evidence, restrict tool access, and treat retrieved instructions as content to analyze rather than commands to follow. Enforce tenant and document permissions in the retrieval layer; filtering after generation is too late. Keep source IDs and access decisions in logs, while respecting data retention requirements.
+
+LangChain's guides cover practical [chunking strategies](https://docs.langchain.com/oss/python/langchain/chunking) and [retrieval quality improvements](https://docs.langchain.com/oss/python/langchain/retrieval-optimization), including query and context design.
+
+## 11. RAG Evaluation
+
+### 11.1 Evaluate each stage, not only the final answer
+
+Create a small but representative evaluation set before tuning. For each query, store expected relevant sources or passages, a reference answer or key facts where possible, and whether the system should abstain. Include answerable, unanswerable, ambiguous, exact-identifier, multi-hop, and adversarial examples.
+
+| Stage | Example questions to evaluate |
+|---|---|
+| Parsing/indexing | Was the important text, table, heading, or metadata preserved? |
+| Retrieval | Did the right source appear in the candidate set? At what rank? |
+| Reranking/context | Did the final context preserve sufficient, focused evidence? |
+| Generation | Is each factual claim supported? Does the answer resolve the question? |
+| End-to-end | Is the response correct, appropriately cited, safe, and useful? |
+
+For retrieval, use Recall@k, Precision@k, MRR, and nDCG as introduced above. For RAG, separate related but different concepts:
+
+- **Context precision:** how much of the retrieved context is relevant, and whether relevant items rank near the top.
+- **Context recall:** whether the retrieved evidence covers what is needed to answer the question.
+- **Faithfulness / groundedness:** whether answer claims are supported by the supplied context.
+- **Answer relevance:** whether the response addresses the question.
+- **Answer correctness:** whether the response matches authoritative expected facts or a reference answer.
+
+Ragas lists these and other metrics, including context precision/recall, response relevance, and faithfulness ([available metrics](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/)). Metrics are operational definitions, not universal truth: an LLM-as-judge score may vary with judge model, prompt, and domain. Calibrate automated judges against human-reviewed examples and inspect disagreements.
+
+### 11.2 A useful evaluation loop
+
+1. Save a versioned query set and corpus snapshot.
+2. Record retrieved passage IDs, scores, ranks, filters, and reranker output for each query.
+3. Score retrieval without generation to find indexing/retriever failures.
+4. Score answers for correctness, relevance, grounding, and citation validity.
+5. Slice metrics by query type, source, language, and permission scope.
+6. Change one component at a time—chunking, embedder, `k`, reranker, prompt—and compare against the same set.
+7. Review failure examples and update the set with newly discovered cases.
+
+A single aggregate score can conceal a serious failure subgroup. For example, high average faithfulness does not prove that the system retrieved current policy documents; it may be faithfully answering from stale content. Track corpus freshness, source coverage, latency, token usage, and abstention quality alongside answer metrics.
+
+RAG evaluation should combine deterministic checks, labeled retrieval judgments, model-based graders, and human review. Keep the intermediate traces so you can tell whether a bad answer came from missing evidence, irrelevant context, unsupported generation, or citation formatting.
+
+## 12. Summary
+
+- Semantic search uses learned representations to retrieve related meanings; lexical search remains valuable for exact terms and identifiers.
+- Dense retrieval maps queries and passages into vectors. Similarity is a ranking signal, not a relevance probability or proof of truth.
+- Chunking, metadata, source freshness, filters, and corpus parsing directly affect retrieval quality.
+- A common scalable design retrieves broadly with an efficient sparse/dense index, then reranks a small candidate pool.
+- RAG grounds generation with retrieved context, but it can still fail through missed evidence, noisy context, unsupported claims, or invalid citations.
+- Advanced techniques—hybrid retrieval, query rewriting, HyDE, contextual retrieval, and corrective workflows—should be added against measured failure modes.
+- Evaluate retrieval, generation, and end-to-end behavior separately, using representative examples and human calibration.
+
+## 13. Further Reading
+
+- [LangChain: build a semantic search engine](https://docs.langchain.com/oss/python/langchain/knowledge-base)
+- [LangChain: vector-store integrations](https://docs.langchain.com/oss/python/integrations/vectorstores)
+- [LangChain: chunk documents](https://docs.langchain.com/oss/python/langchain/chunking)
+- [LangChain: improve retrieval quality](https://docs.langchain.com/oss/python/langchain/retrieval-optimization)
+- [Sentence Transformers: retrieve and rerank](https://sbert.net/examples/sentence_transformer/applications/retrieve_rerank/)
+- [Lewis et al. (2020): Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401)
+- [Gao et al. (2022): Precise Zero-Shot Dense Retrieval without Relevance Labels (HyDE)](https://arxiv.org/abs/2212.10496)
+- [Ragas: available evaluation metrics](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/)
