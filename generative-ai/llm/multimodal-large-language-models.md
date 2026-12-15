@@ -235,6 +235,14 @@ Preprocessing is part of the model. A correct architecture with an incorrect ima
 - tokenize text with the matching tokenizer and prompt/chat template;
 - preserve the association between each image and its prompt or caption.
 
+| Input path | Typical processor | Why it matters |
+|---|---|---|
+| ViT/CLIP classification or retrieval | Image processor or model-specific transform | The checkpoint expects a particular crop, resolution, scale, and channel normalization. |
+| BLIP-style captioning | Joint image/text processor | It prepares pixels and, when prompted, text tokens for the captioning checkpoint. |
+| Multimodal chat LLM | Multimodal `Processor` plus chat template | It places image content in the correct message and may expand an image into multiple crops or visual tokens. |
+
+Do not assume the same preprocessing works across checkpoints, even when both accept RGB images. A processor may return image tensors plus token IDs, attention masks, or additional fields. Let the model's processor create those values and pass its outputs through unchanged unless the model documentation says otherwise.
+
 For a vision transformer, a processor handles the resize/crop and normalization expected by the model. Hugging Face's [`AutoImageProcessor`](https://huggingface.co/docs/transformers/image_processors) loads that configuration from the checkpoint. For multimodal chat models, an `AutoProcessor` often handles both image and text preparation, and the model's chat template may encode where image content belongs.
 
 ### Resolution, crops, and patch count
@@ -257,6 +265,8 @@ Image captioning generates a short description from an image. The task is usuall
 ### Caption an image with a pretrained BLIP model
 
 Hugging Face Transformers provides a `image-to-text` / `image-text-to-text` pipeline path depending on the installed version and model class. The following explicit processor/model example uses BLIP's conditional-generation interface. The checkpoint may be downloaded the first time.
+
+Captioning is a narrower task than multimodal chat: the former typically generates a short description without a user question, while the latter conditions on both image and conversational instruction and can answer different questions about the same image. Both can hallucinate; neither should be treated as a lossless conversion of image to facts.
 
 ```bash
 pip install -U transformers torch pillow
@@ -305,6 +315,8 @@ Caption quality is not captured by one metric. BLEU, METEOR, ROUGE, and CIDEr co
 ## 11. Use Case 2: Multimodal Chat-Based Prompting
 
 A multimodal chat request can combine a text instruction with an image. The processor prepares image pixels and text tokens in the format expected by the chosen checkpoint. Modern Transformers supports an `image-text-to-text` task and multimodal chat templates; the exact model ID and message schema depend on the checkpoint ([Transformers task guide](https://huggingface.co/docs/transformers/tasks/image_text_to_text)).
+
+Unlike classic CLIP scoring, this call generates a sequence of text tokens. The model conditions on visual features and the text request, but the produced answer remains a prediction. A model's confidence or fluent explanation does not guarantee that it detected the right object, read text correctly, or understood spatial relationships.
 
 An example using the documented `AutoProcessor` / `AutoModelForImageTextToText` interface:
 
