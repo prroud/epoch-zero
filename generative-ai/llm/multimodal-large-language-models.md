@@ -183,6 +183,12 @@ print(similarities.cpu())
 
 The pretrained tag must exist for the selected architecture. Use the model's own preprocessing transform rather than applying a generic resize/normalization: image normalization statistics and crop behavior must match the checkpoint. OpenCLIP's [official repository](https://github.com/mlfoundations/open_clip) lists model loading and pretrained options.
 
+### Replacing the class list is zero-shot transfer
+
+The candidate prompts define the classes at inference time. This can avoid training a new classifier when the class set changes, but results depend on label wording, granularity, and which alternatives are included. Softmax scores are normalized over the candidate prompts only. Do not interpret them as calibrated probabilities that a class is present.
+
+For a real zero-shot benchmark, create prompt templates and labels before evaluation, compare against a supervised baseline when possible, and inspect classes with high semantic overlap. Prompt ensembling—encoding several templates per class and averaging—can make results less sensitive to one wording, but should also be evaluated on held-out data.
+
 ## 7. Making Text Generation Models Multimodal
 
 A text-only language model consumes token IDs. To use images, a system needs a pathway that turns pixels into representations the language model can condition on. A common high-level architecture is:
@@ -211,6 +217,12 @@ text prompt ──────────────────────�
 Why use this design? A vision encoder may produce many patch features, while an LLM expects a sequence of language-model embeddings. Connecting every vision feature directly can be expensive or poorly aligned. The Q-Former learns a compact set of queries that extract information relevant for language. BLIP-2's training strategy uses two stages: vision-language representation learning with a frozen image encoder, followed by generative learning that connects the Q-Former to a frozen LLM. Only the bridge components need substantial adaptation, which can reduce training cost compared with end-to-end retraining.
 
 The Q-Former is not a perfect lossless compressor. A fixed number of learned queries can miss fine detail, and the final answer still depends on the vision encoder, language model, data, and prompt. BLIP-2 is an important architectural pattern, while current multimodal assistants may use different connectors, higher-resolution tokenization, or joint multimodal transformers.
+
+### Training intuition
+
+During the representation stage, query tokens attend to frozen visual features and are trained with image-text objectives, encouraging them to extract language-relevant visual information. During generative bootstrapping, the projected query outputs condition a frozen language model to generate text. Freezing large pretrained components reduces the number of parameters that must be updated, while the Q-Former learns a bridge between modalities.
+
+The phrase “frozen” means the component weights are not updated during this adaptation stage; it does not mean the component is inactive. The vision encoder and LLM still run during forward computation and still contribute to memory and latency.
 
 ## 9. Preprocessing Multimodal Inputs
 
