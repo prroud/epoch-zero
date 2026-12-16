@@ -265,3 +265,81 @@ When teacher outputs are probabilities or continuous scores, a student can learn
 - **Limitation:** synthetic or teacher-labeled examples can overwhelm high-quality human examples if mixed without care.
 
 Use A-SBERT when a good cross-encoder or annotation process exists, enough candidate pairs can be generated, and serving cost makes a bi-encoder desirable. Track performance separately on human-labeled examples, and inspect teacher-student disagreement: it is often a productive source of new annotation.
+
+## 6. Unsupervised Learning and Domain Adaptation
+
+Unsupervised sentence-embedding methods learn from text without human relevance labels. “Unsupervised” does not mean “without assumptions”: the method creates a training signal from the input itself, often by corrupting it or producing two stochastic views. These objectives can help a pretrained encoder adapt to a target corpus, but they do not guarantee that the resulting vector geometry matches a search task. Evaluate with whatever labels, judgments, or downstream checks are available.
+
+Unsupervised adaptation is especially useful when target-domain text is abundant but annotation is scarce—for example, scientific abstracts, support tickets, or internal documentation. It can teach domain terminology and style. It cannot infer an operational definition of relevance merely from co-occurrence, and adapting too heavily on a narrow corpus can hurt general-purpose behavior.
+
+### 6.1 Transformer-Based Sequential Denoising Auto-Encoder (TSDAE)
+
+A denoising auto-encoder learns to recover an original example from a corrupted version. TSDAE applies this idea to transformer sentence embeddings ([Wang et al., 2021](https://arxiv.org/abs/2104.06979)). A noise function `g` deletes or otherwise perturbs tokens in sentence `x`; an encoder maps the damaged sentence to a fixed-size vector `z = fθ(g(x))`; a decoder conditions on that vector and predicts the original token sequence.
+
+```text
+original sentence x ──→ corrupt tokens g(x) ──→ encoder ──→ bottleneck z
+                                                               │
+                                                               ↓
+                                                  decoder predicts original x
+```
+
+The objective is a reconstruction negative log-likelihood:
+
+`L_TSDAE(θ, φ) = − Σₜ log pφ(xₜ | x₍<t₎, z)`, where `z = fθ(g(x))`.
+
+Here `φ` denotes decoder parameters, and the decoder predicts each original token given earlier target tokens and the sentence-level vector. The central constraint is that the decoder must reconstruct the sentence through the embedding bottleneck. This can encourage the encoder to store sentence-level information in `z`. During deployment as an embedding model, the decoder is normally discarded; the encoder and pooling remain.
+
+**Intuition:** imagine hiding some words and asking a model to restore the complete sentence from the damaged text. To succeed, it needs to encode useful information about the sentence in a compact representation. The reconstruction target is generated automatically from raw text, so no pairwise labels are required.
+
+#### Why the sequential decoder matters
+
+The decoder predicts a sequence token by token, using previously generated tokens and the embedding bottleneck. This differs from a simple masked-token objective where each hidden word is predicted from surrounding context independently. The single-vector bottleneck forces the encoder to preserve information that helps recover the whole input, though exact reconstruction pressure can also emphasize surface details rather than the semantic distinctions a downstream search system values.
+
+#### Noise, decoder, and limitations
+
+The corruption policy matters. Random token deletion is a common choice; too little noise makes reconstruction trivial, while too much can make the original unrecoverable. Decoder capacity and encoder-decoder parameter tying affect both training cost and what the model can learn. Use a held-out corpus to monitor reconstruction and, more importantly, an evaluation set aligned with the embedding use case.
+
+The Sentence Transformers library exposes `DenoisingAutoEncoderLoss` and a denoising auto-encoder dataset utility; its current documentation describes damaged/original input pairs and decoder requirements ([loss reference](https://www.sbert.net/docs/package_reference/sentence_transformer/losses.html), [dataset reference](https://www.sbert.net/docs/package_reference/sentence_transformer/datasets.html)). Library APIs and compatible transformer architectures evolve, so check the installed-version documentation before building a training script. A conceptual data record is simply `(damaged_sentence, original_sentence)`.
+
+TSDAE is one unsupervised option, not the only one. **Unsupervised SimCSE** sends the same sentence through an encoder twice with different dropout masks; the two stochastic embeddings form a positive pair, while other sentences act as negatives. This is a contrastive objective rather than a reconstruction objective ([SimCSE paper](https://arxiv.org/abs/2104.08821)). The choice is instructive: TSDAE asks the embedding to preserve information needed to reconstruct text; SimCSE asks two views of the same text to agree while remaining distinguishable from other examples.
+
+### 6.2 Using TSDAE for Domain Adaptation
+
+Domain adaptation with TSDAE uses unlabeled target-domain text as reconstruction material. A practical sequence is:
+
+1. **Start from a suitable pretrained encoder.** Prefer a model with reasonable multilingual/domain coverage and compatible tokenizer/architecture.
+2. **Prepare the target corpus.** Remove empty, corrupted, duplicated, or sensitive text; define document/sentence boundaries and avoid leaking evaluation material into adaptation data.
+3. **Adapt with a denoising objective.** Corrupt in-domain sentences, encode the noisy inputs, and train the decoder to reconstruct the originals.
+4. **Discard the decoder for embedding use.** Encode the target corpus and queries with the adapted encoder using a consistent pooling and normalization convention.
+5. **Evaluate retrieval or similarity.** Compare adapted and original checkpoints on held-out, domain-specific judgments and a general-domain regression set if general capability matters.
+6. **Optionally apply supervised contrastive fine-tuning.** If a smaller labeled relevance set exists, use it after unsupervised adaptation to align the embedding space with the exact task.
+
+The procedure can be viewed as a curriculum: first expose the encoder to the domain's vocabulary and style without labels, then teach the task's positive/negative boundaries with supervised data. Adaptation is worthwhile only if it improves held-out task metrics enough to offset training, maintenance, and re-embedding costs.
+
+#### Practical cautions
+
+- **Unlabeled corpus quality:** repeated boilerplate, template text, or noisy OCR can dominate the training signal.
+- **Domain versus task:** learning to reconstruct medical prose does not automatically make a model retrieve the clinically relevant passage.
+- **Forgetting:** continue evaluating general-language behavior if users can ask out-of-domain queries.
+- **Leakage:** do not adapt on evaluation answers or benchmark examples when measuring generalization.
+- **Index lifecycle:** a changed encoder changes vector coordinates. Recompute every corpus vector and rebuild or revalidate the nearest-neighbor index.
+- **Privacy and governance:** internal corpora can contain personal or confidential data; apply access controls and retention rules before training.
+
+## 7. Summary
+
+- An embedding model maps each text to a fixed-size vector; pooling and normalization are part of the model's behavior, not incidental details.
+- Contrastive learning makes positive pairs score above negatives. In-batch negatives are efficient, but false negatives and duplicate examples can damage the signal.
+- SBERT-style shared bi-encoders enable precomputed vectors and fast retrieval; cross-encoders are often more accurate per pair but expensive at corpus scale.
+- Build data and evaluation around the target task. Use held-out queries, meaningful relevance judgments, hard cases, and leakage-aware splits.
+- Match the objective to the data: in-batch ranking for positive pairs, triplet/contrastive losses for explicit negatives, and ranking or regression objectives for scored pairs.
+- Supervised fine-tuning aligns a model to task-specific relevance. Augmented SBERT uses a cross-encoder teacher to generate additional pair labels for a bi-encoder student.
+- TSDAE learns from unlabeled text by reconstructing original sequences from corrupted inputs through an embedding bottleneck. It can support domain adaptation, but reconstruction alone does not prove retrieval quality.
+- Save and version the full embedding pipeline. After changing the encoder or preprocessing, regenerate embeddings and validate the index before serving results.
+
+## 8. Further Reading
+
+- Reimers & Gurevych, [Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks](https://arxiv.org/abs/1908.10084), 2019.
+- Thakur et al., [Augmented SBERT: Data Augmentation Method for Improving Bi-Encoders for Pairwise Sentence Scoring Tasks](https://aclanthology.org/2021.naacl-main.28/), 2021.
+- Wang et al., [TSDAE: Using Transformer-based Sequential Denoising Auto-Encoder for Unsupervised Sentence Embedding Learning](https://aclanthology.org/2021.findings-emnlp.59/), 2021.
+- Gao, Yao & Chen, [SimCSE: Simple Contrastive Learning of Sentence Embeddings](https://aclanthology.org/2021.emnlp-main.552/), 2021.
+- [Sentence Transformers training overview](https://www.sbert.net/docs/sentence_transformer/training_overview.html), loss overview, and package references.
