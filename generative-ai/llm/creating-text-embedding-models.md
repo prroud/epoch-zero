@@ -205,3 +205,63 @@ For semantic textual similarity, compare model scores with human similarity rati
 4. Test for data leakage, duplicates, train-test overlap, and user/source memorization.
 5. Measure latency, memory, vector size, and index recall in addition to ranking quality.
 6. Version the encoder, tokenizer, normalization convention, and index together. A changed encoder means old corpus vectors must be recomputed.
+
+## 5. Fine-Tuning an Embedding Model
+
+Fine-tuning starts from a pretrained encoder and adapts it to a target task or domain. It is usually much cheaper than training a transformer from scratch, and it can improve retrieval when the base model's training data does not represent the target vocabulary or relevance criteria. The gains depend on the quality and coverage of the fine-tuning examples; a narrow or biased set can make the model worse outside that slice.
+
+Before tuning, establish a reproducible baseline: freeze the model checkpoint, embedding method, normalization, corpus, and evaluation split. Then change one meaningful factor at a time—training pairs, negative strategy, loss, or model size—and compare on the same held-out queries. Small learning rates, a limited number of epochs, validation-based checkpoint selection, and early stopping reduce overfitting risk.
+
+### 5.1 Supervised Fine-Tuning
+
+Supervised fine-tuning uses human or trustworthy behavioral labels to teach the model which pairs are relevant. The supervision may be direct similarity ratings, duplicate labels, query-to-passage relevance judgments, entailment, or triplets. The best encoding and objective depend on the product's task:
+
+- For **symmetric similarity**, either sentence can play either role; train with paraphrases or judged similarity pairs.
+- For **asymmetric retrieval**, preserve query and document roles. Use query/document-specific encoders or prompts when the chosen model expects them; do not casually swap the pair direction.
+- For **graded relevance**, retain grades if ranking quality matters. Converting every judgment into a binary label discards useful ordering information.
+- For **domain transfer**, include examples from the target domain while retaining enough general examples to avoid catastrophic forgetting.
+
+An effective supervised workflow is:
+
+1. Define relevance and annotation guidelines, including how to label ambiguous or partially relevant items.
+2. Sample representative queries and candidates; include hard negatives and examples from likely failure modes.
+3. Split by query/source/entity before generating synthetic variants or mined examples.
+4. Choose loss and batch sampling to match the available labels.
+5. Train a baseline-sized model and evaluate retrieval metrics, latency, and embedding behavior.
+6. Review errors with domain experts, improve the data, then repeat.
+
+For retrieval, `MultipleNegativesRankingLoss` can use positive query-document pairs and other documents in the batch as negatives. It is important that these “negatives” are not alternative valid answers. If each query has multiple known positives, use a loss/sampler that supports them or ensure the data and batches avoid pushing known positives apart. Where many examples are ambiguous, a cross-encoder or human judgments can help verify mined negatives before they are fed to a bi-encoder.
+
+Training data should be deduplicated and monitored for shortcuts. For example, a model may learn that all documents from one source are relevant, or associate a label with formatting artifacts. Evaluate by source, language, time period, and topic; compare against BM25 and the original embedding model. If the task requires both general semantic similarity and specialized retrieval, multi-dataset training can balance objectives, but dataset sampling and loss scales then become additional design decisions.
+
+### 5.2 Augmented SBERT
+
+**Augmented SBERT** (often abbreviated A-SBERT) addresses a common constraint: a cross-encoder can judge text pairs well but is expensive to apply to every pair, while a bi-encoder is fast but may have limited task-specific supervision. The general strategy is to use the stronger pairwise model to create extra training signal and distill that signal into a fast sentence encoder. The original work studies data augmentation and cross-encoder-to-bi-encoder transfer ([Thakur et al., 2021](https://arxiv.org/abs/2010.08240)).
+
+```text
+small labeled set ──→ train cross-encoder teacher ──→ score candidate pairs
+                                                     │
+unlabeled corpus ──→ sample/useful hard pairs ──────┘
+                          ↓
+             combine trusted labels + teacher labels
+                          ↓
+                train bi-encoder student
+```
+
+The teacher sees both texts jointly and can model token-level interactions. It assigns a class, relevance score, or ranking preference to candidate pairs. These **silver labels** augment the more reliable human labels; the bi-encoder is trained to reproduce useful pair judgments while producing independently computable embeddings.
+
+#### Candidate generation and teacher scoring
+
+Do not score arbitrary Cartesian products of a large corpus: the number of pairs grows quadratically. Generate plausible candidates using lexical retrieval, a baseline embedding model, known related items, or targeted paraphrase generation. Ensure the candidate pool includes hard distinctions and likely positives. Apply the teacher to a manageable subset, and treat its output as noisy rather than as ground truth.
+
+When teacher outputs are probabilities or continuous scores, a student can learn with a regression/ranking objective. If they are binary decisions, a classification or contrastive objective may fit. Keep a clean human-labeled validation/test set so that teacher mistakes are not rewarded merely because the student copied them.
+
+#### Benefits and limitations
+
+- **Benefit:** inexpensive unlabeled text can provide additional pairwise training signals after candidate generation.
+- **Benefit:** teacher scores can preserve graded distinctions that binary labels would lose.
+- **Limitation:** the student inherits teacher blind spots and systematic bias.
+- **Limitation:** candidate generation determines what the teacher ever gets to judge.
+- **Limitation:** synthetic or teacher-labeled examples can overwhelm high-quality human examples if mixed without care.
+
+Use A-SBERT when a good cross-encoder or annotation process exists, enough candidate pairs can be generated, and serving cost makes a bi-encoder desirable. Track performance separately on human-labeled examples, and inspect teacher-student disagreement: it is often a productive source of new annotation.
