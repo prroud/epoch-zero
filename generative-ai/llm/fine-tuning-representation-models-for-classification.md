@@ -65,7 +65,67 @@ model = AutoModelForSequenceClassification.from_pretrained(
 )
 ```
 
-The classifier head is task-specific and may be randomly initialized, so it must be trained. Tokenize with truncation and a deliberate maximum length; use dynamic padding in batches where practical. The official Transformers task guides demonstrate the full dataset, training, and evaluation flow ([text classification](https://huggingface.co/docs/transformers/tasks/sequence_classification)).
+The classifier head is task-specific and may be randomly initialized, so it must be trained. This compact end-to-end example uses SST-2; it tokenizes examples, dynamically pads batches, and reports validation accuracy:
+
+~~~python
+import evaluate
+import numpy as np
+from datasets import load_dataset
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    DataCollatorWithPadding,
+    Trainer,
+    TrainingArguments,
+)
+
+checkpoint = "google-bert/bert-base-uncased"
+tokenizer = AutoTokenizer.from_pretrained(checkpoint)
+raw = load_dataset("glue", "sst2")
+
+def tokenize(batch):
+    return tokenizer(batch["sentence"], truncation=True, max_length=128)
+
+tokenized = raw.map(
+    tokenize, batched=True, remove_columns=["sentence", "idx"]
+)
+model = AutoModelForSequenceClassification.from_pretrained(
+    checkpoint, num_labels=2
+)
+accuracy = evaluate.load("accuracy")
+
+def compute_metrics(prediction):
+    logits, labels = prediction
+    return accuracy.compute(
+        predictions=np.argmax(logits, axis=-1), references=labels
+    )
+
+args = TrainingArguments(
+    output_dir="output/sst2-bert",
+    learning_rate=2e-5,
+    per_device_train_batch_size=16,
+    per_device_eval_batch_size=32,
+    num_train_epochs=3,
+    weight_decay=0.01,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    load_best_model_at_end=True,
+    report_to="none",
+)
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=tokenized["train"],
+    eval_dataset=tokenized["validation"],
+    processing_class=tokenizer,
+    data_collator=DataCollatorWithPadding(tokenizer),
+    compute_metrics=compute_metrics,
+)
+trainer.train()
+trainer.evaluate(tokenized["validation"])
+~~~
+
+Tokenize with truncation and a deliberate maximum length; dynamic padding avoids padding every example to the longest possible sequence. The official Transformers task guides document this model and trainer flow ([text classification](https://huggingface.co/docs/transformers/tasks/sequence_classification)).
 
 #### Training choices that matter
 
@@ -125,7 +185,40 @@ few labeled examples
 
 This pair generation makes each labeled example participate in multiple comparisons, which is why SetFit can be useful with limited data. It does not create independent new ground truth: all pairs derive from the same small examples, so ambiguity or label mistakes are multiplied across the pair set. A label that contains multiple subtopics can also produce misleading “same class” positives.
 
-The current SetFit API uses `SetFitModel`, `Trainer`, `TrainingArguments`, and `sample_dataset`; the project quickstart demonstrates training and prediction ([SetFit quickstart](https://huggingface.co/docs/setfit/quickstart)).
+Here is a compact example that simulates four examples per class. It uses only the training split for support examples and keeps validation data separate:
+
+~~~python
+from datasets import load_dataset
+from setfit import SetFitModel, Trainer, TrainingArguments, sample_dataset
+
+dataset = load_dataset("glue", "sst2")
+few_shot_train = sample_dataset(
+    dataset["train"], label_column="label", num_samples=4, seed=42
+)
+model = SetFitModel.from_pretrained(
+    "sentence-transformers/all-MiniLM-L6-v2",
+    labels=["negative", "positive"],
+)
+args = TrainingArguments(
+    batch_size=16,
+    num_epochs=(1, 16),
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    load_best_model_at_end=True,
+)
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=few_shot_train,
+    eval_dataset=dataset["validation"],
+    metric="accuracy",
+    column_mapping={"sentence": "text", "label": "label"},
+)
+trainer.train()
+trainer.evaluate(dataset["validation"])
+~~~
+
+The current SetFit API uses SetFitModel, Trainer, TrainingArguments, and sample_dataset; the project quickstart demonstrates training and prediction ([SetFit quickstart](https://huggingface.co/docs/setfit/quickstart)). In the current API, num_epochs can specify separate epoch counts for embedding and head phases; check the installed SetFit version when adapting the example.
 
 ### 3.2 Fine-Tuning for Few-Shot Classification
 
@@ -234,3 +327,188 @@ The collator creates masked inputs and labels dynamically; non-selected position
 - **Data governance:** remove secrets and handle personal or restricted text according to applicable policies before training.
 
 Compare at least the original checkpoint, the continued-pretrained model before task tuning, and the continued-pretrained model after task tuning. This separates gains from domain exposure and gains from label supervision.
+
+## 5. Named-Entity Recognition
+
+Named-entity recognition identifies spans of text and assigns each a type, such as person, organization, location, product, or date. Unlike sequence classification, NER predicts labels at token positions. It is often formulated as token classification: the encoder creates contextual states `h₁, …, hₙ`, and a classifier predicts a label distribution for each token.
+
+The common **BIO/IOB2** scheme marks each token as `B-TYPE` (beginning an entity of that type), `I-TYPE` (inside an entity), or `O` (outside any entity). For example:
+
+| Word | Label |
+|---|---|
+| Ada | `B-PER` |
+| Lovelace | `I-PER` |
+| visited | `O` |
+| London | `B-LOC` |
+
+BIO distinguishes adjacent entities of the same type because a new entity must begin with `B-`. Other schemes include BIOES/BILOU, which explicitly label single-token and final tokens. Choose one scheme, document it, and use the same conversion when training, decoding, and scoring.
+
+### 5.1 Preparing Data for NER
+
+NER annotation is usually word-aligned: each input sentence is a list of words and each word has one label. A subword tokenizer may split one word into several pieces, and it inserts special tokens such as `[CLS]` and `[SEP]`. The token sequence and label sequence must therefore be aligned before computing loss.
+
+Two common subword strategies are:
+
+1. **First-subword supervision:** assign the word's label to its first subword and use the ignore value (usually `-100`) for the remaining pieces and special tokens. This prevents a long split word from receiving excess weight.
+2. **Propagate labels to all pieces:** copy the label to all pieces, usually converting a split `B-X` word's subsequent pieces to `I-X`. This gives all subwords direct supervision, but changes the weighting and decoding details.
+
+Neither strategy is universally best; be consistent with your evaluation and inference pipeline. Fast tokenizers expose `word_ids()` to map each token back to the original word. Hugging Face's current [token classification guide](https://huggingface.co/docs/transformers/tasks/token_classification) demonstrates this alignment and the `-100` ignore convention.
+
+```python
+def align_labels_with_tokens(word_labels, word_ids):
+    aligned = []
+    previous_word_id = None
+    for word_id in word_ids:
+        if word_id is None:
+            aligned.append(-100)  # special tokens do not contribute to loss
+        elif word_id != previous_word_id:
+            aligned.append(word_labels[word_id])  # first piece of a word
+        else:
+            aligned.append(-100)  # ignore continuation pieces
+        previous_word_id = word_id
+    return aligned
+```
+
+The key is that `word_labels` are indexed by original word IDs, while transformer inputs and output logits are indexed by subword positions. Padding positions also need to be ignored by the loss; a token-classification data collator handles batch padding consistently.
+
+#### Data quality checks
+
+- Confirm that each sentence has the same number of word labels as input words.
+- Check that entity spans have valid BIO transitions; an `I-ORG` after `O` may be a labeling error or need normalization to `B-ORG`.
+- Inspect rare entity types, punctuation, casing, abbreviations, and domain-specific spans.
+- Define whether nested or overlapping entities are allowed. A single flat BIO sequence cannot represent arbitrary overlaps.
+- Split by document/source and remove duplicates before training to avoid leakage.
+- Decide how to handle long sentences. Truncation can cut an entity; use overlapping windows or document-level chunking with boundary-aware labels when necessary.
+
+### 5.2 Fine-Tuning for NER
+
+For flat NER, a token-classification head predicts a label at every input-token position. A standard objective is token-level cross-entropy over non-ignored positions:
+
+`L = − Σᵢ Σₜ 1[yᵢₜ ≠ −100] log pθ(yᵢₜ | xᵢ) / Σᵢ Σₜ 1[yᵢₜ ≠ −100]`.
+
+This treats token predictions independently given the encoder states. BIO constraints can be applied during decoding or via structured sequence models; the basic head itself may output an invalid sequence such as `I-PER` without a preceding person entity.
+
+#### Hugging Face fine-tuning template
+
+The example uses the `wnut_17` dataset, which contains word-level tokens and NER tags. It assumes compatible recent versions of `transformers`, `datasets`, `evaluate`, and `seqeval` are installed.
+
+```python
+import evaluate
+import numpy as np
+from datasets import load_dataset
+from transformers import (
+    AutoModelForTokenClassification,
+    AutoTokenizer,
+    DataCollatorForTokenClassification,
+    Trainer,
+    TrainingArguments,
+)
+
+raw = load_dataset("wnut_17")
+checkpoint = "distilbert/distilbert-base-uncased"
+tokenizer = AutoTokenizer.from_pretrained(checkpoint, use_fast=True)
+label_names = raw["train"].features["ner_tags"].feature.names
+label2id = {label: i for i, label in enumerate(label_names)}
+id2label = {i: label for label, i in label2id.items()}
+
+def tokenize_and_align(batch):
+    encoded = tokenizer(
+        batch["tokens"], is_split_into_words=True, truncation=True, max_length=128
+    )
+    aligned = []
+    for row, word_labels in enumerate(batch["ner_tags"]):
+        aligned.append(align_labels_with_tokens(word_labels, encoded.word_ids(row)))
+    encoded["labels"] = aligned
+    return encoded
+
+tokenized = raw.map(
+    tokenize_and_align,
+    batched=True,
+    remove_columns=raw["train"].column_names,
+)
+model = AutoModelForTokenClassification.from_pretrained(
+    checkpoint,
+    num_labels=len(label_names),
+    id2label=id2label,
+    label2id=label2id,
+)
+data_collator = DataCollatorForTokenClassification(tokenizer=tokenizer)
+seqeval = evaluate.load("seqeval")
+
+def compute_metrics(eval_pred):
+    logits, labels = eval_pred
+    if isinstance(logits, tuple):
+        logits = logits[0]
+    predictions = np.argmax(logits, axis=-1)
+    true_predictions = [
+        [label_names[p] for p, label in zip(pred, gold) if label != -100]
+        for pred, gold in zip(predictions, labels)
+    ]
+    true_labels = [
+        [label_names[label] for label in gold if label != -100]
+        for gold in labels
+    ]
+    result = seqeval.compute(
+        predictions=true_predictions, references=true_labels
+    )
+    return {
+        "precision": result["overall_precision"],
+        "recall": result["overall_recall"],
+        "f1": result["overall_f1"],
+        "accuracy": result["overall_accuracy"],
+    }
+
+args = TrainingArguments(
+    output_dir="output/wnut-ner",
+    learning_rate=2e-5,
+    per_device_train_batch_size=16,
+    per_device_eval_batch_size=16,
+    num_train_epochs=3,
+    weight_decay=0.01,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    load_best_model_at_end=True,
+    metric_for_best_model="f1",
+    report_to="none",
+)
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=tokenized["train"],
+    eval_dataset=tokenized["validation"],
+    processing_class=tokenizer,
+    data_collator=data_collator,
+    compute_metrics=compute_metrics,
+)
+trainer.train()
+trainer.evaluate(tokenized["test"])
+```
+
+The code scores entity spans with `seqeval`, not only token accuracy. The latter can appear high because `O` often dominates. Report entity-level precision, recall, and F1, and inspect per-type results. For an imbalanced task, macro or per-entity-type F1 may be more revealing than one aggregate number.
+
+#### Classic structured decoding and newer alternatives
+
+- **Token classifier + BIO decoding:** simple, fast, and widely used. A rule-based decoder can repair invalid BIO transitions.
+- **Conditional Random Field (CRF):** models dependencies between adjacent labels and finds a high-scoring valid sequence. This adds structured decoding but increases implementation complexity and may not help every dataset.
+- **Span-based models:** predict start/end boundaries and an entity type for each candidate span. They can represent nested/overlapping entities more naturally, at higher candidate/scoring cost.
+- **Parameter-efficient tuning:** LoRA or adapters can reduce the number of updated encoder weights when adapting large encoders or maintaining several task variants. The token classifier and label alignment still need task-specific training.
+- **Active learning:** send uncertain or diverse examples for annotation, then retrain. This can be more efficient than labeling random sentences, but uncertainty alone may over-sample outliers; include coverage and expert review.
+
+The right choice depends on label format, entity structure, data volume, latency, and deployment constraints. If the task requires nested spans, do not force the annotations into flat BIO without explicitly deciding which layer of entities to retain.
+
+## 6. Summary
+
+- Supervised fine-tuning adds a task head and can update the full pretrained encoder. Cross-entropy trains class scores; choose the output/loss to match single-label, multi-label, ordinal, or sequence-labeling structure.
+- Freezing layers creates a useful linear-probe baseline and can lower training cost, but limits domain adaptation. Compare head-only, partial, and full tuning on validation data.
+- Few-shot results are sensitive to the support examples. Repeat support-set sampling and compare SetFit, frozen-feature classifiers, full fine-tuning, and PEFT under the same label budget.
+- SetFit first adapts sentence embeddings contrastively using pairs derived from labels, then trains a classifier head. It is efficient, but generated pairs are not independent labels.
+- Continued MLM pretraining adapts representations to unlabeled domain text; it does not directly train a class boundary. MLM loss and downstream classification quality are different measurements.
+- NER is token classification with word-to-subword alignment. Ignore special and non-supervised subword positions, and evaluate entity spans with precision, recall, and F1.
+- Keep held-out data clean, version label maps and tokenizers, and inspect errors by class/entity type and data source.
+
+## 7. Further Reading
+
+- Devlin et al., [BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding](https://arxiv.org/abs/1810.04805), 2018.
+- Tunstall et al., [Efficient Few-Shot Learning Without Prompts](https://arxiv.org/abs/2209.11055), 2022.
+- Hugging Face, [Sequence classification](https://huggingface.co/docs/transformers/tasks/sequence_classification), [token classification](https://huggingface.co/docs/transformers/tasks/token_classification), and [SetFit quickstart](https://huggingface.co/docs/setfit/quickstart).
+- Gururangan et al., [Don't Stop Pretraining: Adapt Language Models to Domains and Tasks](https://arxiv.org/abs/2004.10964), 2020.
