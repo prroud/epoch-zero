@@ -141,3 +141,96 @@ Use a controlled few-shot protocol:
 6. Recheck calibration and robustness when support examples change.
 
 For extremely small data, label definitions and annotation quality can matter more than extra optimizer steps. Add examples that clarify class boundaries rather than collecting many near-duplicates. If a task has new classes at runtime, embedding-based classifiers may be easier to extend than a fixed softmax head, but this depends on class descriptions and the quality of the embedding space.
+
+## 4. Continued Pretraining with Masked Language Modeling
+
+Fine-tuning uses task labels to train a decision function. **Continued pretraining** instead resumes a model's original self-supervised objective on additional, usually domain-specific, unlabeled text. For BERT-style encoders, that objective is masked language modeling (MLM): mask selected input tokens and predict their original identities from the surrounding context.
+
+Let `x = (x₁, …, xₙ)` be a token sequence and `M` the selected mask positions. The MLM loss is
+
+`L_MLM = − Σᵢ∈M log pθ(xᵢ | x\M)`,
+
+where `x\M` denotes the corrupted sequence presented to the model. Gradients update the encoder to better model the text distribution. The task head used for MLM predicts vocabulary tokens; it is not the eventual sentiment or entity-label head.
+
+### Why continue pretraining?
+
+A general model may not have seen enough of a specialized vocabulary, writing style, or language variety. Continued pretraining exposes it to unlabeled in-domain text before supervised fine-tuning. Two common variants are:
+
+- **Domain-adaptive pretraining (DAPT):** continue on a broad domain corpus, such as biomedical papers or legal documents.
+- **Task-adaptive pretraining (TAPT):** continue on the unlabeled text associated with the target task, such as a collection of support messages.
+
+This process may improve token/context representations that downstream labels can use. It does not teach a class boundary or guarantee better task performance. After continued pretraining, fine-tune and evaluate on labeled examples as usual, comparing with the original checkpoint.
+
+### Classic and current masking practice
+
+The original BERT recipe selected about 15% of input tokens for prediction. Among selected positions, the classic 80/10/10 policy replaced 80% with `[MASK]`, 10% with a random token, and left 10% unchanged while still predicting the original token. This reduces excessive dependence on a mask symbol that is absent during ordinary fine-tuning. Modern implementations commonly use **dynamic masking**, resampling corrupted positions when batches are formed, rather than storing one permanently masked copy of every example.
+
+### A small continued-pretraining template
+
+The following example assumes a local UTF-8 `domain.txt` file with one document or passage per line. Prepare a clean corpus, split by source/document before training, and adjust sequence length and batch size to available memory. It uses the original checkpoint tokenizer; changing the vocabulary requires resizing and training the model's token embedding table and is a substantially larger undertaking.
+
+```python
+from datasets import load_dataset
+from transformers import (
+    AutoModelForMaskedLM,
+    AutoTokenizer,
+    DataCollatorForLanguageModeling,
+    Trainer,
+    TrainingArguments,
+)
+
+checkpoint = "google-bert/bert-base-uncased"
+tokenizer = AutoTokenizer.from_pretrained(checkpoint)
+model = AutoModelForMaskedLM.from_pretrained(checkpoint)
+
+raw = load_dataset("text", data_files={"train": "domain.txt"})["train"]
+raw = raw.filter(lambda row: bool(row["text"].strip()))
+splits = raw.train_test_split(test_size=0.05, seed=42)
+
+def tokenize(batch):
+    return tokenizer(
+        batch["text"], truncation=True, max_length=128,
+        return_special_tokens_mask=True,
+    )
+
+tokenized = splits.map(
+    tokenize, batched=True, remove_columns=splits["train"].column_names
+)
+collator = DataCollatorForLanguageModeling(
+    tokenizer=tokenizer, mlm=True, mlm_probability=0.15
+)
+args = TrainingArguments(
+    output_dir="output/domain-adapted-bert",
+    num_train_epochs=1,
+    per_device_train_batch_size=16,
+    per_device_eval_batch_size=16,
+    learning_rate=5e-5,
+    weight_decay=0.01,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    report_to="none",
+)
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=tokenized["train"],
+    eval_dataset=tokenized["test"],
+    data_collator=collator,
+    processing_class=tokenizer,
+)
+trainer.train()
+trainer.save_model("output/domain-adapted-bert/final")
+tokenizer.save_pretrained("output/domain-adapted-bert/final")
+```
+
+The collator creates masked inputs and labels dynamically; non-selected positions are ignored by the MLM loss. Hugging Face documents the `DataCollatorForLanguageModeling` options and trainer flow in its [data collator reference](https://huggingface.co/docs/transformers/en/main_classes/data_collator) and [training guide](https://huggingface.co/docs/transformers/main/training).
+
+### Risks and evaluation
+
+- **Catastrophic forgetting:** too much in-domain training can degrade general capabilities. Keep a general evaluation set if the model serves mixed-domain inputs.
+- **Corpus leakage:** avoid using benchmark/test documents in continued pretraining when claiming held-out generalization.
+- **Tokenizer mismatch:** new terms are split into existing subwords; replacing the tokenizer changes IDs and requires careful embedding initialization and training.
+- **Objective mismatch:** lower MLM validation loss does not guarantee better classification. Evaluate downstream task metrics after supervised fine-tuning.
+- **Data governance:** remove secrets and handle personal or restricted text according to applicable policies before training.
+
+Compare at least the original checkpoint, the continued-pretrained model before task tuning, and the continued-pretrained model after task tuning. This separates gains from domain exposure and gains from label supervision.
