@@ -226,3 +226,216 @@ AutoTokenizer.from_pretrained(model_id).save_pretrained("output/qwen-qlora/merge
 ~~~
 
 Keep the adapter separately if you need to switch between tasks or reproduce the original quantized inference setup. The [TRL PEFT integration guide](https://huggingface.co/docs/trl/peft_integration) and [SFT trainer guide](https://huggingface.co/docs/trl/sft_trainer) document the current configuration interfaces.
+
+## 4. Evaluating Generative Models
+
+Generated responses can be correct in many different ways. Evaluation should measure the properties that matter for the application, such as factual correctness, instruction adherence, clarity, completeness, and consistency. Define a held-out set of prompts and a rubric before comparing checkpoints. Keep the decoding settings and prompt template fixed across comparisons.
+
+### 4.1 Word-Level Metrics
+
+Exact match checks whether a normalized prediction equals a reference. It is useful for constrained answers with a clear canonical form. Token overlap metrics can credit partial matches, but they may miss a correct paraphrase or reward a fluent answer that changes an important fact.
+
+- **Precision and recall** compare predicted and reference items. F1 is their harmonic mean, 2PR / (P + R). These metrics work well when output can be mapped to a set of items.
+- **BLEU** combines modified n-gram precision with a brevity penalty. It is commonly used for translation, especially at corpus level.
+- **ROUGE** measures overlap with reference summaries. ROUGE-L uses a longest common subsequence. Scores depend on reference coverage and tokenization.
+- **Perplexity** summarizes next-token likelihood. For N evaluated tokens, perplexity is exp(−Σ log P(xₜ | x₍<t₎) / N). Compare it only under compatible tokenization and evaluation conventions. It measures predictive fit and can differ from perceived response quality.
+- **Embedding-based similarity** can capture some paraphrases, but a high similarity score can hide factual errors or negation.
+
+Use the metric that matches the task. For structured output, validate the schema and compare individual fields. For question answering, include factual checks and multiple accepted references where possible.
+
+### 4.2 Benchmarks and Leaderboards
+
+Benchmarks provide standardized tasks and scoring procedures. A leaderboard aggregates results across models, often with different task weights or evaluation settings. Inspect the underlying tasks, prompt formats, versions, and model settings before interpreting a rank.
+
+Public benchmarks can be contaminated when training data contains evaluation examples or close variants. A strong public score also may not transfer to a specific domain. Maintain a private, representative evaluation set with source and time separation where possible. Record checkpoint revision, tokenizer, chat template, decoding parameters, and evaluation code so results can be reproduced. The [lm-evaluation-harness paper](https://arxiv.org/abs/2405.14782) discusses reproducible language-model evaluation.
+
+### 4.3 Automated and Human Evaluation
+
+Automated evaluation ranges from deterministic checks to model-based judges. Deterministic checks work well for exact calculations, required fields, and verifiable constraints. A model judge can score open-ended responses against a rubric or compare a pair of responses. Its scores may depend on answer order, length, style, or similarity to its own outputs.
+
+Calibrate a judge against human ratings on representative examples. Randomize response order, test agreement across repeated judgments, and inspect disagreements. A single judge score cannot establish factual accuracy. Use source-backed checks or expert review where the task requires them.
+
+Human evaluation can use independent ratings or pairwise preferences. Give raters a clear rubric, hide model identities, randomize order, and record ties or uncertainty. Report the number and distribution of examples, agreement between raters, and uncertainty in estimated differences. Evaluate important slices separately so an aggregate score does not hide regressions.
+
+## 5. Preference Tuning and RLHF
+
+Preference data typically contains a prompt x, a preferred response y⁺, and a less preferred response y⁻. The comparison can come from human annotators or a carefully validated model judge. Preferences depend on the rubric and population that produced them, so document collection and disagreement.
+
+In a classical reinforcement learning from human feedback (RLHF) pipeline, an SFT model generates candidate responses, human comparisons train a reward model, and a policy is optimized to obtain higher predicted reward. A KL penalty can limit drift from a reference policy. PPO is one method used for the policy optimization stage.
+
+An idealized objective is
+
+J(π) = E[r(x, y)] − β E[D_KL(π(· | x) || π_ref(· | x))].
+
+The expectation is over prompts and responses sampled from the policy. The coefficient β controls the penalty for departing from the reference. This formulation makes the trade-off explicit. A learned reward is an imperfect proxy for human preferences, and optimizing it too aggressively can exploit its errors.
+
+RLHF needs generation, reward scoring, and policy updates during training. This adds compute and tuning complexity. Monitor response quality, divergence from the reference, and failure cases throughout training. [InstructGPT](https://arxiv.org/abs/2203.02155) provides a well-known example of the approach.
+
+## 6. Automating Preference Evaluation with Reward Models
+
+A reward model maps a prompt and response to a scalar score r(x, y). The score estimates how the response fits preferences represented in the training data. Its absolute value generally has no universal interpretation. Comparing two scores for the same prompt is often more meaningful.
+
+### 6.1 Inputs, Outputs, and Training
+
+A common reward model uses a transformer with a scalar output head. Given a chosen and rejected response for the same prompt, a Bradley–Terry model estimates the probability of the chosen response winning as
+
+P(y⁺ ≻ y⁻ | x) = σ(rθ(x, y⁺) − rθ(x, y⁻)).
+
+Here σ is the sigmoid function. Training minimizes
+
+L_RM = −E[log σ(rθ(x, y⁺) − rθ(x, y⁻))].
+
+Adding the same constant to both scores leaves the pairwise probability unchanged. Score scale and calibration also depend on training. Evaluate held-out pairwise accuracy and inspect errors by topic, response length, and annotator group.
+
+The following example uses the TRL reward trainer with a small subset of a public preference dataset. The base checkpoint receives a scalar classification head. Use a held-out set of distinct prompts for a real experiment.
+
+~~~python
+from datasets import load_dataset
+from trl import RewardConfig, RewardTrainer
+
+preferences = load_dataset("trl-lib/ultrafeedback_binarized", split="train[:1200]")
+splits = preferences.train_test_split(test_size=0.1, seed=42)
+args = RewardConfig(
+    output_dir="output/reward-model",
+    num_train_epochs=1,
+    per_device_train_batch_size=2,
+    per_device_eval_batch_size=2,
+    gradient_accumulation_steps=4,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    report_to="none",
+)
+reward_trainer = RewardTrainer(
+    model="Qwen/Qwen2.5-0.5B",
+    args=args,
+    train_dataset=splits["train"],
+    eval_dataset=splits["test"],
+)
+reward_trainer.train()
+reward_trainer.evaluate()
+~~~
+
+The random split illustrates the API. For meaningful evaluation, deduplicate prompts and split by source or prompt group before training. The [TRL reward modeling guide](https://huggingface.co/docs/trl/reward_trainer) describes accepted preference formats and metrics.
+
+Reward models can rank candidates, provide feedback for policy optimization, or help prioritize human review. They can learn shortcuts such as favoring longer responses. Inspect examples where the score disagrees with people, and monitor whether optimizing the score changes the response distribution.
+
+### 6.2 Training without a Reward Model
+
+Some tasks have verifiable outcomes that can be scored directly, such as exact answers or a deterministic format check. Other workflows use human comparisons directly in a preference objective. Direct preference optimization is one such method. It avoids training a separate explicit reward model and avoids the online policy sampling loop used in classical RLHF.
+
+Model-generated judgments can reduce annotation cost, sometimes called reinforcement learning from AI feedback when used in an RL pipeline. Their reliability depends on the judge and rubric. Validate against human judgments and retain a way to review disagreements.
+
+## 7. Preference Tuning with DPO
+
+Direct preference optimization (DPO) trains a policy on chosen and rejected responses relative to a reference model. It uses a classification-style loss derived from a KL-regularized reward objective. The reference is usually a frozen copy of the starting policy or an equivalent base policy when using adapters.
+
+For a fixed reward function, the idealized optimal policy has the form
+
+π*(y | x) = π_ref(y | x) exp(r(x, y) / β) / Z(x).
+
+Z(x) normalizes the distribution. Substituting the implied reward into the pairwise preference model yields the DPO loss
+
+L_DPO = −E[log σ(β((log πθ(y⁺ | x) − log π_ref(y⁺ | x)) − (log πθ(y⁻ | x) − log π_ref(y⁻ | x))))].
+
+The policy is encouraged to increase the preferred response's log probability relative to the rejected response, measured against the reference. The reference helps define the baseline for the update. β affects the objective and should be tuned with held-out preferences and generation quality.
+
+### 7.1 Templating Alignment Data
+
+Each record needs a prompt, a chosen response, and a rejected response. Both responses must answer the same prompt. For conversations, preserve role boundaries and use the checkpoint's chat template consistently. Check that truncation leaves enough of each response to express the preference.
+
+Collect comparisons with clear criteria and preserve ties or uncertainty for review. Avoid splitting responses from the same prompt across training and evaluation. Check for length and style shortcuts in the preference labels.
+
+### 7.2 Model Quantization
+
+DPO needs log probabilities under both policy and reference. This can increase memory and compute relative to SFT. PEFT and quantization can reduce the footprint. A quantized reference or a disabled policy adapter can be useful depending on the trainer configuration. Verify that the reference corresponds to the intended starting policy, especially when starting from an existing SFT adapter.
+
+### 7.3 Training Configuration and Training
+
+The example uses a small instruction checkpoint and a LoRA adapter with TRL. For a real alignment run, start from the intended SFT checkpoint and construct a prompt-disjoint evaluation set. The data slice below demonstrates the interface.
+
+~~~python
+from datasets import load_dataset
+from peft import LoraConfig
+from trl import DPOConfig, DPOTrainer
+
+preferences = load_dataset("trl-lib/ultrafeedback_binarized", split="train[:1200]")
+splits = preferences.train_test_split(test_size=0.1, seed=42)
+args = DPOConfig(
+    output_dir="output/qwen-dpo",
+    beta=0.1,
+    learning_rate=1e-5,
+    num_train_epochs=1,
+    per_device_train_batch_size=2,
+    per_device_eval_batch_size=2,
+    gradient_accumulation_steps=4,
+    max_length=1024,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    report_to="none",
+)
+trainer = DPOTrainer(
+    model="Qwen/Qwen2.5-0.5B-Instruct",
+    args=args,
+    train_dataset=splits["train"],
+    eval_dataset=splits["test"],
+    peft_config=LoraConfig(
+        r=16, lora_alpha=32, lora_dropout=0.05,
+        target_modules=["q_proj", "v_proj"], task_type="CAUSAL_LM",
+    ),
+)
+trainer.train()
+trainer.save_model("output/qwen-dpo/adapter")
+~~~
+
+The [TRL DPO guide](https://huggingface.co/docs/trl/dpo_trainer) describes the reference policy and supported data formats. The example uses LoRA without quantization. To use QLoRA, add a compatible quantization configuration as in the SFT workflow and verify hardware support.
+
+For a CUDA setup with bitsandbytes, the same trainer can receive a 4-bit configuration. This alternative uses the preferences and training arguments defined above.
+
+~~~python
+import torch
+from transformers import BitsAndBytesConfig
+
+if not torch.cuda.is_available():
+    raise RuntimeError("This example requires a supported CUDA GPU.")
+
+dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+quantization = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,
+    bnb_4bit_compute_dtype=dtype,
+)
+quantized_trainer = DPOTrainer(
+    model="Qwen/Qwen2.5-0.5B-Instruct",
+    args=DPOConfig(output_dir="output/qwen-dpo-qlora", beta=0.1, report_to="none"),
+    train_dataset=splits["train"],
+    eval_dataset=splits["test"],
+    quantization_config=quantization,
+    peft_config=LoraConfig(
+        r=16, lora_alpha=32, target_modules=["q_proj", "v_proj"],
+        task_type="CAUSAL_LM",
+    ),
+)
+~~~
+
+This block constructs the trainer. Run its training method when ready. Check the reference policy and memory use with the installed TRL and PEFT versions.
+
+DPO training can still overfit preference pairs or amplify biases in the comparisons. Monitor held-out preference accuracy, the chosen and rejected log probabilities, and generated responses. Compare against the starting SFT model with blinded human or calibrated judge evaluation. A better preference loss alone does not guarantee better responses.
+
+## 8. Summary
+
+- Pretraining learns next-token patterns. SFT learns from demonstrations. Preference tuning uses comparisons to shape response choices.
+- Full fine-tuning updates the base weights. PEFT reduces the trainable parameter count through methods such as LoRA.
+- QLoRA trains adapters on a frozen quantized base. Sequence length and activation memory remain important.
+- Evaluate generated behavior using task-specific checks, representative benchmarks, and human judgments. Record the evaluation setup and inspect regressions.
+- A reward model learns to rank responses from preference pairs. Classical RLHF can optimize a policy against its scores with a reference penalty.
+- DPO directly optimizes a preference objective relative to a reference policy. Evaluate the resulting generations and the quality of the preference data.
+
+## 9. Further Reading
+
+- Ouyang et al., [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155).
+- Hu et al., [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685).
+- Dettmers et al., [QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314).
+- Rafailov et al., [Direct Preference Optimization](https://arxiv.org/abs/2305.18290).
+- Biderman et al., [Lessons from the Trenches on Reproducible Evaluation of Language Models](https://arxiv.org/abs/2405.14782).
+- Hugging Face [TRL documentation](https://huggingface.co/docs/trl) and [PEFT documentation](https://huggingface.co/docs/peft).
