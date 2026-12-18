@@ -90,3 +90,139 @@ LoRA adapters are small enough to store separately from the base model. The adap
 - **Quantized LoRA (QLoRA)** stores the frozen base in low precision and trains LoRA adapters. It is described in the next section.
 
 PEFT reduces trainable parameters and often optimizer memory. The frozen base still participates in forward computation, and backpropagation through it can require activation memory. Measure actual memory, throughput, and task quality for the chosen configuration.
+
+## 3. Instruction Tuning with QLoRA
+
+QLoRA combines a frozen, quantized base model with trainable LoRA matrices. During the forward pass, quantized weights are used with a higher precision compute representation. Gradients flow through the model to update the adapters. The base weights remain frozen. This reduces the memory needed for the base and optimizer state, though activations and long sequences can still dominate memory.
+
+The original QLoRA method uses 4-bit NormalFloat (NF4), double quantization of quantization constants, and paged optimizers to manage memory spikes. Results depend on model, data, hardware, and implementation. See the [QLoRA paper](https://arxiv.org/abs/2305.14314) and the [PEFT quantization guide](https://huggingface.co/docs/peft/developer_guides/quantization).
+
+### 3.1 Templating Instruction Data
+
+Instruction examples need a consistent representation of roles and turns. A conversational prompt-completion record can contain a user message and the desired assistant response. The tokenizer's chat template converts these structured messages into the model's expected control tokens.
+
+Use the checkpoint's own template when available. Inspect a rendered example and confirm where the assistant response begins and ends. Duplicate beginning or end tokens can change behavior. For completion-only training, mask prompt tokens from the loss and include the desired response tokens. For multi-turn conversations, decide whether to train on all assistant turns or only the final completion.
+
+Keep related examples in the same split. Remove low-quality or contradictory demonstrations and check that train and validation formats match inference. Length truncation can discard the answer, so inspect token lengths and examples near the limit.
+
+~~~python
+from datasets import Dataset
+from transformers import AutoTokenizer
+
+model_id = "Qwen/Qwen2.5-0.5B-Instruct"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+examples = Dataset.from_list([
+    {
+        "prompt": [{"role": "user", "content": "Summarize: The library closes at six."}],
+        "completion": [{"role": "assistant", "content": "The library closes at 6 p.m."}],
+    },
+    {
+        "prompt": [{"role": "user", "content": "Translate into French: Good morning."}],
+        "completion": [{"role": "assistant", "content": "Bonjour."}],
+    },
+    {
+        "prompt": [{"role": "user", "content": "List two primary colors."}],
+        "completion": [{"role": "assistant", "content": "Red and blue."}],
+    },
+    {
+        "prompt": [{"role": "user", "content": "Rewrite politely: Send the report."}],
+        "completion": [{"role": "assistant", "content": "Could you please send the report?"}],
+    },
+])
+rendered = tokenizer.apply_chat_template(
+    examples[0]["prompt"] + examples[0]["completion"],
+    tokenize=False,
+)
+print(rendered)
+~~~
+
+These four records demonstrate the format only. A useful model needs representative examples, a separate validation set, and evaluation on actual tasks.
+
+### 3.2 Model Quantization
+
+Quantization maps weights to a smaller set of representable values. Four-bit storage can substantially reduce base-weight memory, but it does not imply that every tensor or operation uses four bits. Computation often uses a higher precision dtype. NF4 uses a codebook designed for approximately normally distributed weights. Double quantization also compresses the scaling constants used by blockwise quantization.
+
+The example below assumes a CUDA GPU and a compatible bitsandbytes installation. Choose a compute dtype supported by the hardware. Memory use also depends on sequence length, batch size, adapters, and optimizer state.
+
+### 3.3 LoRA Configuration
+
+Choose the adapter rank, scaling, dropout, and target modules. A rank of 16 is a starting point for experimentation. The Qwen attention projections in this example use the listed names. Check the module names when using another architecture.
+
+The effective update in standard LoRA is scaled by alpha divided by rank. Raising rank increases the number of trainable weights. Dropout can regularize adaptation, while target module selection controls where updates are applied.
+
+### 3.4 Training Configuration and Training
+
+The current TRL integration accepts a quantization configuration and a PEFT configuration directly. The trainer loads the base model and prepares the adapter. The example uses completion-only loss on the conversational prompt-completion records above. Install compatible versions of PyTorch, Transformers, TRL, PEFT, Accelerate, Datasets, and bitsandbytes.
+
+~~~python
+import torch
+from peft import LoraConfig
+from transformers import BitsAndBytesConfig
+from trl import SFTConfig, SFTTrainer
+
+if not torch.cuda.is_available():
+    raise RuntimeError("This QLoRA example requires a supported CUDA GPU.")
+
+use_bf16 = torch.cuda.is_bf16_supported()
+compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+quantization = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,
+    bnb_4bit_compute_dtype=compute_dtype,
+)
+adapter = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+    bias="none",
+    task_type="CAUSAL_LM",
+)
+args = SFTConfig(
+    output_dir="output/qwen-qlora",
+    num_train_epochs=1,
+    per_device_train_batch_size=1,
+    gradient_accumulation_steps=4,
+    learning_rate=2e-4,
+    max_length=1024,
+    completion_only_loss=True,
+    gradient_checkpointing=True,
+    bf16=use_bf16,
+    fp16=not use_bf16,
+    optim="paged_adamw_8bit",
+    save_strategy="epoch",
+    report_to="none",
+)
+trainer = SFTTrainer(
+    model=model_id,
+    args=args,
+    train_dataset=examples,
+    quantization_config=quantization,
+    peft_config=adapter,
+)
+trainer.train()
+trainer.save_model("output/qwen-qlora/adapter")
+~~~
+
+Gradient accumulation increases the number of examples contributing to an optimizer update. A larger effective batch can stabilize updates, while gradient checkpointing reduces activation storage by recomputing parts of the forward pass. Check validation generations and held-out loss as training progresses. For a real dataset, reserve a validation split and tune sequence length, learning rate, and the number of updates against it.
+
+### 3.5 Saving and Merging Weights
+
+An adapter checkpoint contains the learned adapter parameters and configuration. Loading it for inference requires the matching base model and tokenizer. Keep the base revision and chat template with the adapter artifacts.
+
+For deployment systems that require a single weight set, a compatible LoRA adapter can often be merged into a higher precision copy of the base. This needs enough memory for that copy. The merged result can differ from inference with the quantized training base, so evaluate it before deployment. Quantizing the merged model is a separate step.
+
+~~~python
+import torch
+from peft import PeftModel
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+base = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=torch.float16)
+with_adapter = PeftModel.from_pretrained(base, "output/qwen-qlora/adapter")
+merged = with_adapter.merge_and_unload()
+merged.save_pretrained("output/qwen-qlora/merged")
+AutoTokenizer.from_pretrained(model_id).save_pretrained("output/qwen-qlora/merged")
+~~~
+
+Keep the adapter separately if you need to switch between tasks or reproduce the original quantized inference setup. The [TRL PEFT integration guide](https://huggingface.co/docs/trl/peft_integration) and [SFT trainer guide](https://huggingface.co/docs/trl/sft_trainer) document the current configuration interfaces.
