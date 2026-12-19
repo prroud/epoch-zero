@@ -52,3 +52,37 @@ Start with tokenization and the Transformer forward pass. Continue with classifi
 
 - [multimodal-large-language-models.md](multimodal-large-language-models.md) introduces vision tokens, CLIP and OpenCLIP, BLIP-2, captioning, and visual chat. Distinguish shared-space similarity from generated descriptions. Check preprocessing and image resolution against the checkpoint.
 - [08-multimodal-models-demo.ipynb](08-multimodal-models-demo.ipynb) compares image and text embeddings, then demonstrates captioning, visual questions, and a simple conversation. BLIP-2 can require substantial memory. Inspect captions for details unsupported by the image.
+
+## Training and adaptation
+
+### Text embeddings
+
+- [creating-text-embedding-models.md](creating-text-embedding-models.md) explains contrastive learning, SBERT, loss selection, evaluation, Augmented SBERT, and TSDAE. Watch for false negatives and evaluate on held-out task data. Changing the encoder requires rebuilding stored vectors.
+- [09-creating-text-embedding-models-demo.ipynb](09-creating-text-embedding-models-demo.ipynb) establishes an embedding baseline, prepares contrastive pairs, trains with in-batch negatives, and demonstrates teacher labels and denoising adaptation. Compare before and after on the same evaluation split.
+
+### Representation models
+
+- [fine-tuning-representation-models-for-classification.md](fine-tuning-representation-models-for-classification.md) covers full and frozen-encoder tuning, SetFit, continued masked-language-model training, and named-entity recognition. Check label alignment for subwords and assess entity spans as well as tokens.
+- [10-fine-tuning-representation-models-demo.ipynb](10-fine-tuning-representation-models-demo.ipynb) adapts BERT to movie reviews, compares frozen layers and few-shot training, and prepares NER labels. Small training subsets make results sensitive to the selected examples.
+
+### Generative models
+
+- [fine-tuning-generation-models.md](fine-tuning-generation-models.md) distinguishes supervised instruction tuning, LoRA and QLoRA, reward modeling, and DPO. Pay attention to data formatting, preference quality, and evaluation of generated responses.
+- [11-fine-tuning-generation-models-demo.ipynb](11-fine-tuning-generation-models-demo.ipynb) prepares instruction and preference data, trains and merges adapters, and inspects the DPO objective. Its QLoRA workflow requires a compatible CUDA setup and substantial download and training resources.
+
+## Choosing a starting point
+
+| Goal | Start with | What to inspect |
+| --- | --- | --- |
+| Understand generation | Tokenization and Transformer lessons | Token IDs, logits, causal masks, and decoding settings |
+| Label text | Classification lessons | Label definitions, per-class errors, and a held-out split |
+| Discover themes | Clustering and topic modeling | Representative documents, noise, and topic stability |
+| Build an assistant | Prompting, generation workflows, and RAG | Prompt contracts, retrieved evidence, and output validity |
+| Work with images | Multimodal lessons | Matching preprocessing and support for generated descriptions |
+| Adapt a model | The three training lessons | Baselines, data splits, resource needs, and regressions |
+
+## Lessons to carry forward
+
+Start with a simple baseline and measure the outcome on representative examples. Embedding similarity, fluent text, and agreement between samples all require task-specific interpretation. Keep training and evaluation data separate, record model and library versions, and inspect failures alongside aggregate metrics. Notebook outputs can vary with hardware, model revisions, sampling, and service availability.
+
+This summary covers the other Markdown guides and all numbered notebooks present in the directory. Read each guide for the full explanation and its notebook for the corresponding hands-on exercise.
