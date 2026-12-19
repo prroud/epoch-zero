@@ -35,3 +35,20 @@ Start with tokenization and the Transformer forward pass. Continue with classifi
 
 - [prompt-engineering-guide.md](prompt-engineering-guide.md) covers model selection, decoding, prompt components, examples, chains, reasoning methods, and structured output. Specify the task and evidence, then validate the result. Agreement among samples can repeat a shared error.
 - [05-prompt-engineering-demo.ipynb](05-prompt-engineering-demo.ipynb) assembles prompts and demonstrates zero-shot and few-shot messages, staged processing, sampling, candidate exploration, and JSON checks. Local model loading is disabled by default; several exercises use synthetic fixtures.
+
+## Building applications
+
+### Generation workflows
+
+- [advanced-text-generation-techniques-and-tools.md](advanced-text-generation-techniques-and-tools.md) covers quantization, LangChain prompt chains, conversation state, and agents. Notice how weight memory differs from total runtime memory. Choose a fixed chain for known steps and an agent when tool selection is needed.
+- [06-advanced-text-generation-demo.ipynb](06-advanced-text-generation-demo.ipynb) shows model calls, prompt composition, history strategies, checkpointing, and a tool-using agent. Hosted calls need an API key, while local quantization depends on hardware and runtime support. Inspect tool calls and their results.
+
+### Search and grounded answers
+
+- [semantic-search-and-rag.md](semantic-search-and-rag.md) explains lexical and dense retrieval, reranking, grounding, and evaluation. Look for failure points in parsing, chunking, retrieval, and generation. A citation needs to support the associated claim.
+- [07-semantic-search-and-rag-demo.ipynb](07-semantic-search-and-rag-demo.ipynb) compares BM25 and embeddings on a small corpus, adds reranking and grounded generation, and introduces rank fusion and retrieval metrics. The small example illustrates mechanics. Hosted Cohere calls require credentials and may incur costs.
+
+### Images and language
+
+- [multimodal-large-language-models.md](multimodal-large-language-models.md) introduces vision tokens, CLIP and OpenCLIP, BLIP-2, captioning, and visual chat. Distinguish shared-space similarity from generated descriptions. Check preprocessing and image resolution against the checkpoint.
+- [08-multimodal-models-demo.ipynb](08-multimodal-models-demo.ipynb) compares image and text embeddings, then demonstrates captioning, visual questions, and a simple conversation. BLIP-2 can require substantial memory. Inspect captions for details unsupported by the image.
