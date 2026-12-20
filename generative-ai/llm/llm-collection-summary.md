@@ -57,18 +57,18 @@ Start with tokenization and the Transformer forward pass. Continue with classifi
 
 ### Text embeddings
 
-- [creating-text-embedding-models.md](creating-text-embedding-models.md) explains contrastive learning, SBERT, loss selection, evaluation, Augmented SBERT, and TSDAE. Watch for false negatives and evaluate on held-out task data. Changing the encoder requires rebuilding stored vectors.
-- [09-creating-text-embedding-models-demo.ipynb](09-creating-text-embedding-models-demo.ipynb) establishes an embedding baseline, prepares contrastive pairs, trains with in-batch negatives, and demonstrates teacher labels and denoising adaptation. Compare before and after on the same evaluation split.
+- [creating-text-embedding-models.md](08-embedding-training/creating-text-embedding-models.md) explains contrastive learning, SBERT, loss selection, evaluation, Augmented SBERT, and TSDAE. Watch for false negatives and evaluate on held-out task data. Changing the encoder requires rebuilding stored vectors.
+- [09-creating-text-embedding-models-demo.ipynb](08-embedding-training/09-creating-text-embedding-models-demo.ipynb) establishes an embedding baseline, prepares contrastive pairs, trains with in-batch negatives, and demonstrates teacher labels and denoising adaptation. Compare before and after on the same evaluation split.
 
 ### Representation models
 
-- [fine-tuning-representation-models-for-classification.md](fine-tuning-representation-models-for-classification.md) covers full and frozen-encoder tuning, SetFit, continued masked-language-model training, and named-entity recognition. Check label alignment for subwords and assess entity spans as well as tokens.
-- [10-fine-tuning-representation-models-demo.ipynb](10-fine-tuning-representation-models-demo.ipynb) adapts BERT to movie reviews, compares frozen layers and few-shot training, and prepares NER labels. Small training subsets make results sensitive to the selected examples.
+- [fine-tuning-representation-models-for-classification.md](09-representation-fine-tuning/fine-tuning-representation-models-for-classification.md) covers full and frozen-encoder tuning, SetFit, continued masked-language-model training, and named-entity recognition. Check label alignment for subwords and assess entity spans as well as tokens.
+- [10-fine-tuning-representation-models-demo.ipynb](09-representation-fine-tuning/10-fine-tuning-representation-models-demo.ipynb) adapts BERT to movie reviews, compares frozen layers and few-shot training, and prepares NER labels. Small training subsets make results sensitive to the selected examples.
 
 ### Generative models
 
-- [fine-tuning-generation-models.md](fine-tuning-generation-models.md) distinguishes supervised instruction tuning, LoRA and QLoRA, reward modeling, and DPO. Pay attention to data formatting, preference quality, and evaluation of generated responses.
-- [11-fine-tuning-generation-models-demo.ipynb](11-fine-tuning-generation-models-demo.ipynb) prepares instruction and preference data, trains and merges adapters, and inspects the DPO objective. Its QLoRA workflow requires a compatible CUDA setup and substantial download and training resources.
+- [fine-tuning-generation-models.md](10-generation-fine-tuning/fine-tuning-generation-models.md) distinguishes supervised instruction tuning, LoRA and QLoRA, reward modeling, and DPO. Pay attention to data formatting, preference quality, and evaluation of generated responses.
+- [11-fine-tuning-generation-models-demo.ipynb](10-generation-fine-tuning/11-fine-tuning-generation-models-demo.ipynb) prepares instruction and preference data, trains and merges adapters, and inspects the DPO objective. Its QLoRA workflow requires a compatible CUDA setup and substantial download and training resources.
 
 ## Choosing a starting point
 
