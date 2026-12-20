@@ -10,26 +10,26 @@ Start with tokenization and the Transformer forward pass. Continue with classifi
 
 ### Language models and representations
 
-- [large-language-models-guide.md](large-language-models-guide.md) introduces language AI, attention, model families, training stages, scaling, applications, and responsible use. Focus on the next-token objective and the distinction between pretraining, instruction tuning, and preference optimization. Model size alone is a poor selection criterion.
-- [tokens-and-embeddings-guide.md](tokens-and-embeddings-guide.md) explains tokenization, lookup vectors, contextual representations, text embeddings, Word2Vec, and recommendation embeddings. Pay attention to the training objective behind a vector space and to the difference between token IDs and meaningful similarity.
-- [01-tokens-and-embeddings-demo.ipynb](01-tokens-and-embeddings-demo.ipynb) makes token IDs, vector lookup, similarity, and recommendation ranking visible with small examples. Compare the toy vectors with the tokenizer and generation examples. The toy similarities are illustrative.
+- [large-language-models-guide.md](01-foundations/large-language-models-guide.md) introduces language AI, attention, model families, training stages, scaling, applications, and responsible use. Focus on the next-token objective and the distinction between pretraining, instruction tuning, and preference optimization. Model size alone is a poor selection criterion.
+- [tokens-and-embeddings-guide.md](01-foundations/tokens-and-embeddings-guide.md) explains tokenization, lookup vectors, contextual representations, text embeddings, Word2Vec, and recommendation embeddings. Pay attention to the training objective behind a vector space and to the difference between token IDs and meaningful similarity.
+- [01-tokens-and-embeddings-demo.ipynb](01-foundations/01-tokens-and-embeddings-demo.ipynb) makes token IDs, vector lookup, similarity, and recommendation ranking visible with small examples. Compare the toy vectors with the tokenizer and generation examples. The toy similarities are illustrative.
 
 ### Inside the Transformer
 
-- [looking-inside-large-language-models.md](looking-inside-large-language-models.md) follows token IDs through attention, feed-forward layers, logits, and decoding. It also covers KV caching, RoPE, efficient attention, and alternative architectures. Track which improvements reduce memory traffic, cache size, or computation.
-- [02-looking-inside-transformer-demo.ipynb](02-looking-inside-transformer-demo.ipynb) inspects a small causal model, hidden states, logits, decoding settings, attention masks, and caching. Watch the tensor shapes and distinguish parallel processing of known tokens from sequential generation. The base model is a continuation model.
+- [looking-inside-large-language-models.md](01-foundations/looking-inside-large-language-models.md) follows token IDs through attention, feed-forward layers, logits, and decoding. It also covers KV caching, RoPE, efficient attention, and alternative architectures. Track which improvements reduce memory traffic, cache size, or computation.
+- [02-looking-inside-transformer-demo.ipynb](01-foundations/02-looking-inside-transformer-demo.ipynb) inspects a small causal model, hidden states, logits, decoding settings, attention masks, and caching. Watch the tensor shapes and distinguish parallel processing of known tokens from sequential generation. The base model is a continuation model.
 
 ## Understanding and directing text
 
 ### Classification
 
-- [text-classification-with-language-models.md](text-classification-with-language-models.md) compares TF–IDF, task-specific encoders, embedding classifiers, zero-shot approaches, and generative labels. Define the label boundaries and error costs first. Examine per-class metrics and preserve a held-out evaluation set.
-- [03-text-classification-demo.ipynb](03-text-classification-demo.ipynb) compares methods on Rotten Tomatoes reviews, including a classical baseline, a pretrained classifier, embeddings, and optional generation. Compare on the same examples and inspect ambiguous reviews. Hosted inference is optional.
+- [text-classification-with-language-models.md](02-classification/text-classification-with-language-models.md) compares TF–IDF, task-specific encoders, embedding classifiers, zero-shot approaches, and generative labels. Define the label boundaries and error costs first. Examine per-class metrics and preserve a held-out evaluation set.
+- [03-text-classification-demo.ipynb](02-classification/03-text-classification-demo.ipynb) compares methods on Rotten Tomatoes reviews, including a classical baseline, a pretrained classifier, embeddings, and optional generation. Compare on the same examples and inspect ambiguous reviews. Hosted inference is optional.
 
 ### Clustering and topics
 
-- [text-clustering-and-topic-modeling.md](text-clustering-and-topic-modeling.md) explains embeddings, dimensionality reduction, clustering, c-TF-IDF, and BERTopic representations. Check original documents and outliers before interpreting topic labels. A two-dimensional plot can distort distances.
-- [04-text-clustering-and-topic-modeling-demo.ipynb](04-text-clustering-and-topic-modeling-demo.ipynb) builds topics from arXiv abstracts with UMAP, HDBSCAN, and BERTopic, then explores representation refinement. Inspect cluster sizes and representative abstracts; generated labels are hypotheses to review.
+- [text-clustering-and-topic-modeling.md](03-topic-modeling/text-clustering-and-topic-modeling.md) explains embeddings, dimensionality reduction, clustering, c-TF-IDF, and BERTopic representations. Check original documents and outliers before interpreting topic labels. A two-dimensional plot can distort distances.
+- [04-text-clustering-and-topic-modeling-demo.ipynb](03-topic-modeling/04-text-clustering-and-topic-modeling-demo.ipynb) builds topics from arXiv abstracts with UMAP, HDBSCAN, and BERTopic, then explores representation refinement. Inspect cluster sizes and representative abstracts; generated labels are hypotheses to review.
 
 ### Prompt engineering
 
