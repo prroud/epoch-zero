@@ -8,12 +8,12 @@ The repository has grown beyond a prospective roadmap: the folders below describ
 
 | Path | What you will find |
 | --- | --- |
-| [`classic-ml/`](classic-ml/) | Scikit-learn and XGBoost exercises: Lasso, PCA with SVC, and XGBoost. |
-| [`generative-ai/`](generative-ai/) | The main collection of generative modeling and LLM notebooks, grouped by model family. |
-| [`gpt-from-scratch/`](gpt-from-scratch/) | A small GPT implementation, a bigram baseline, training text, and a development notebook. |
-| [`langchain-crash-course/`](langchain-crash-course/) | Compact Python examples for LangChain models, agents, middleware, routing, and RAG. |
-| [`langgraph-crash-course/`](langgraph-crash-course/) | LangGraph examples for graph execution, conditional edges, and routing. |
-| [`requirements.txt`](requirements.txt) | Shared baseline dependencies for the notebooks. |
+| [`classic-ml/`](classic-ml/) | Three standalone notebooks on Lasso regression, PCA with SVC, and XGBoost. |
+| [`generative-ai/`](generative-ai/) | The largest study collection, organized by model family and application. Includes notebooks, LLM guides, and supporting images. |
+| [`gpt-from-scratch/`](gpt-from-scratch/) | A character-level bigram baseline and a small GPT implementation, with an interactive development notebook and `input.txt` training text. |
+| [`langchain-crash-course/`](langchain-crash-course/) | Python examples of model calls, tool use, retrieval, dynamic prompts and models, and custom agent middleware. |
+| [`langgraph-crash-course/`](langgraph-crash-course/) | Python examples of stateful graphs, conditional edges, and routing. The `workspace/` directory has its own README. |
+| [`requirements.txt`](requirements.txt) | Shared baseline dependencies for the notebooks. Some lessons require additional packages or services. |
 
 ## Generative AI topics
 
