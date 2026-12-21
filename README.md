@@ -29,6 +29,23 @@ The repository has grown beyond a prospective roadmap: the folders below describ
 | [music-generation/](generative-ai/music-generation/) | MuseGAN and transformer approaches to music generation. |
 | [world-models/](generative-ai/world-models/) | Car racing rollouts, visual VAEs, and an MDN-RNN with a controller. |
 
+### LLM study collection
+
+The [LLM index](generative-ai/llm/README.md) links to ten numbered folders. Each pairs a Markdown guide with one or more demonstration notebooks. The [collection summary](generative-ai/llm/llm-collection-summary.md) provides reading notes for individual files.
+
+| Folders | Study focus |
+| --- | --- |
+| [01-foundations](generative-ai/llm/01-foundations/), [02-classification](generative-ai/llm/02-classification/), [03-topic-modeling](generative-ai/llm/03-topic-modeling/) | Tokens, embeddings, transformer internals, text classification, and clustering. |
+| [04-prompting](generative-ai/llm/04-prompting/), [05-generation-workflows](generative-ai/llm/05-generation-workflows/), [06-rag](generative-ai/llm/06-rag/) | Prompt design, generation pipelines, conversation state, retrieval, and grounded answers. |
+| [07-multimodal](generative-ai/llm/07-multimodal/), [08-embedding-training](generative-ai/llm/08-embedding-training/) | Vision-language models and training text embedding models. |
+| [09-representation-fine-tuning](generative-ai/llm/09-representation-fine-tuning/), [10-generation-fine-tuning](generative-ai/llm/10-generation-fine-tuning/) | Adapting encoders for classification and entity recognition, and tuning generation models. |
+
+### Python examples
+
+- [GPT scripts](gpt-from-scratch/) include [bigram.py](gpt-from-scratch/bigram.py) and [gpt.py](gpt-from-scratch/gpt.py). Both use the local training text.
+- [LangChain examples](langchain-crash-course/) include [RAG](langchain-crash-course/rag-example.py), [dynamic model selection](langchain-crash-course/dynamic-model-choice.py), and [agent middleware](langchain-crash-course/custom-agent-middleware.py).
+- [LangGraph examples](langgraph-crash-course/) start with [main.py](langgraph-crash-course/main.py) and [conditional edges and routing](langgraph-crash-course/cond-edges-and-routing.py).
+
 ## Generative AI topics
 
 The `generative-ai` collection currently covers:
