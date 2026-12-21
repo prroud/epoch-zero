@@ -15,6 +15,20 @@ The repository has grown beyond a prospective roadmap: the folders below describ
 | [`langgraph-crash-course/`](langgraph-crash-course/) | Python examples of stateful graphs, conditional edges, and routing. The `workspace/` directory has its own README. |
 | [`requirements.txt`](requirements.txt) | Shared baseline dependencies for the notebooks. Some lessons require additional packages or services. |
 
+### Generative modeling directories
+
+| Directory | Focus |
+| --- | --- |
+| [autoencoders/](generative-ai/autoencoders/) | Autoencoders, VAEs, conditional models, U-Net losses, and image or anomaly-detection exercises in `practice/`. Diagrams live in `notebook-images/`. |
+| [autoregressive-models/](generative-ai/autoregressive-models/) | RNN and LSTM notebooks alongside PixelCNN image modeling. |
+| [generative-adversarial-networks/](generative-ai/generative-adversarial-networks/) | GAN training variants, conditioning, progressive and style-based generation, and vector quantization. Includes a latent-walk animation. |
+| [normalizing-flows/](generative-ai/normalizing-flows/) | Numbered lessons on flow foundations, RealNVP, and other flow variants. |
+| [diffusion-models/](generative-ai/diffusion-models/) | Three lessons covering the forward process, schedules and reverse process, then U-Net training and sampling. |
+| [transformers/](generative-ai/transformers/) | Attention and transformer blocks, a mini GPT on wine reviews, scaling analysis, and T5. |
+| [multimodal/](generative-ai/multimodal/) | CLIP, text-conditioned diffusion, and Flamingo-style vision-language modeling. |
+| [music-generation/](generative-ai/music-generation/) | MuseGAN and transformer approaches to music generation. |
+| [world-models/](generative-ai/world-models/) | Car racing rollouts, visual VAEs, and an MDN-RNN with a controller. |
+
 ## Generative AI topics
 
 The `generative-ai` collection currently covers:
